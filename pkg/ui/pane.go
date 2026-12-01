@@ -49,6 +49,8 @@ type Pane struct {
 	// a button which dismisses the request, and asking whether it's shown.
 	attention *gtk.Box
 	asking    bool
+	// want is the session a restored pane is to show once its host's sessions are known.
+	want      wantedSession
 	headerDot *gtk.Label
 	// moveOut moves the pane to a window of its own.
 	moveOut *gtk.Button
@@ -455,6 +457,7 @@ func (p *Pane) reattach() {
 // showFile shows a file from a host in the pane, in place of the terminal. The pane
 // mustn't have a tmux client running.
 func (p *Pane) showFile(host, name string) {
+	p.want = wantedSession{}
 	if p.file == nil {
 		p.file = newFilePreview(p)
 		p.stack.AddNamed(p.file.root, pageFile)
@@ -508,6 +511,7 @@ func (p *Pane) Focus() {
 // one is replaced: its tty is on the other host. The ssh master connection makes that
 // quick too.
 func (p *Pane) Show(key string) {
+	p.want = wantedSession{}
 	p.hidePreview()
 	hostName, id := splitKey(key)
 	if p.running && p.SessionKey() == key {

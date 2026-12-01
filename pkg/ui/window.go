@@ -115,7 +115,7 @@ func newWindow(app *App) *Window {
 	w.strip = newPageStrip(w)
 	w.pageStack, _ = gtk.StackNew()
 	first := newPane(w)
-	w.page = w.addPage("", first)
+	w.page = w.addPage("", first, 0)
 	w.layout = w.page.layout
 	w.activePane, w.terminalPane = first, first
 	w.tabs = newTabBar(w)

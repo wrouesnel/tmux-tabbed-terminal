@@ -112,6 +112,11 @@ type App struct {
 	state uiState
 	// attn is what's known of the sessions asking for attention.
 	attn attentionState
+	// wanting counts the restored panes waiting for their host's sessions, at most; it's
+	// counted again as they're looked through. quitting is set while every window closes
+	// at once, after they were saved.
+	wanting  int
+	quitting bool
 	// dragKey is the session being dragged from a session list, or "".
 	dragKey string
 	// passwordUsed are the hosts ssh logged in to with a password, which haven't yet been
@@ -216,6 +221,10 @@ func Run(ctx context.Context, cfg Config, opts Options) error {
 		app.checkInstall()
 	})
 	gtkApp.Connect("shutdown", func() {
+		if len(app.windows) > 0 && !app.quitting && !app.restarting {
+			// Quit from outside, as at logout: the windows are still open.
+			app.saveWindows()
+		}
 		stopPolling()
 		app.stopAskpass()
 		if app.restarting {
@@ -610,6 +619,10 @@ func (a *App) addWindow() *Window {
 	// The busy dots pulse only while a window is active.
 	w.window.Connect("notify::is-active", a.updatePulse)
 	w.window.Connect("destroy", func() {
+		if len(a.windows) == 1 && !a.quitting && !a.restarting {
+			// The last window to close is what the next start opens.
+			a.saveWindows()
+		}
 		w.destroyed()
 		delete(a.windows, w)
 		a.updatePulse()
@@ -821,6 +834,7 @@ func (a *App) applySnapshot(h *Host, snap *tmux.Snapshot, err error) {
 	a.updateGroups()
 	changed := !maps.Equal(groups, a.groups)
 	a.spareGroups = groups
+	a.showWanted(h)
 	attention := a.updateAttention(now)
 	if a.tracker.Changed(now) || !unchanged || changed || attention {
 		a.refreshAll()
@@ -990,6 +1004,8 @@ func (a *App) installActions() {
 	addAction(a.gtkApp.IActionMap, "preferences", func() { a.showPreferences() })
 	addStringAction(a.gtkApp.IActionMap, "show-session", a.showSessionFromNotification)
 	addAction(a.gtkApp.IActionMap, "quit", func() {
+		a.saveWindows()
+		a.quitting = true
 		for w := range a.windows {
 			w.window.Destroy()
 		}

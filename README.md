@@ -179,6 +179,11 @@ or split the window to watch several sessions side by side.
   several pages. Clicking a session in the list that's on another page, and not this
   one, goes to that page; the blue edge in the list marks the sessions on the page shown.
   Closing a page's last pane closes the page.
+* **Windows come back.** The windows open when the application closes open again at the
+  next start, with their pages and splits, on the same sessions, found by host and name,
+  so even after tmux itself restarted. A pane waits for its host to connect; one whose
+  session is no longer running says so. Turn it off with `behaviour.restore-windows:
+  false`.
 * **Scrolling.** The mouse wheel scrolls tmux's history, speeding up the faster the wheel
   spins. A scrollbar beside each terminal shows where you are in tmux's history (not
   the terminal's, which tmux redraws in place) and scrolls it when dragged. Both work

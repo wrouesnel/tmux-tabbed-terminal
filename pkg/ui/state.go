@@ -44,6 +44,9 @@ type uiState struct {
 	UseAgent *bool `yaml:"use-agent,omitempty"`
 	// Attention is what was chosen in Preferences for sessions that ask for attention.
 	Attention AttentionPrefs `yaml:"attention,omitempty"`
+	// Windows are the windows open when the application last closed, with their pages, to
+	// open again at the next start.
+	Windows []restoredWindow `yaml:"windows,omitempty"`
 	// KeySetupDeclined are the hosts the user would rather log in to with a password
 	// than be offered an ssh key for again.
 	KeySetupDeclined []string `yaml:"key-setup-declined,omitempty"`

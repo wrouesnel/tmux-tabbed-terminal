@@ -20,6 +20,11 @@ type split struct {
 	first  node
 	second node
 	parent *split
+	// orientation is the paned's: horizontal for side by side.
+	orientation gtk.Orientation
+	// ratio is where a restored split's divider goes, as a share of its size, once it has
+	// one, or 0.
+	ratio float64
 }
 
 func (s *split) widget() gtk.IWidget { return s.paned }
@@ -89,7 +94,7 @@ func (l *layout) replace(old node, parent *split, n node) {
 
 // Split puts added next to target: to the right for horizontal, below for vertical, or to
 // the left or above if before is set.
-func (l *layout) Split(target *Pane, added *Pane, orientation gtk.Orientation, before bool) {
+func (l *layout) Split(target *Pane, added *Pane, orientation gtk.Orientation, before bool) *split {
 	size := target.root.GetAllocatedWidth()
 	if orientation == gtk.ORIENTATION_VERTICAL {
 		size = target.root.GetAllocatedHeight()
@@ -100,7 +105,7 @@ func (l *layout) Split(target *Pane, added *Pane, orientation gtk.Orientation, b
 
 	paned, _ := gtk.PanedNew(orientation)
 	paned.SetWideHandle(true)
-	s := &split{paned: paned, first: target, second: added}
+	s := &split{paned: paned, first: target, second: added, orientation: orientation}
 	if before {
 		s.first, s.second = added, target
 	}
@@ -114,6 +119,7 @@ func (l *layout) Split(target *Pane, added *Pane, orientation gtk.Orientation, b
 
 	l.replace(target, parent, s)
 	paned.ShowAll()
+	return s
 }
 
 // Remove takes a pane out of the layout, giving its space to its sibling. It returns the

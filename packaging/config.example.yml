@@ -118,6 +118,9 @@ behaviour:
   new-session-directory: ""
   # Ask before killing a session.
   confirm-kill: true
+  # Open the windows open when the application last closed again at the next start, with
+  # their pages and splits, on the same sessions, by name.
+  restore-windows: true
 
 # Sessions that ask for attention: a program asks by setting the tmux option
 # @ttt-attention on its window (tmux set-option -w -t "$TMUX_PANE" @ttt-attention "why"),

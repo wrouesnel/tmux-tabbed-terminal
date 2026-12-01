@@ -185,6 +185,9 @@ type BehaviourConfig struct {
 	NewSessionDirectory string `yaml:"new-session-directory"`
 	// ConfirmKill asks before killing a session.
 	ConfirmKill bool `yaml:"confirm-kill"`
+	// RestoreWindows opens the windows open when the application last closed again at
+	// the next start, with their pages and splits, on the same sessions, by name.
+	RestoreWindows bool `yaml:"restore-windows"`
 }
 
 // AttentionConfig sets how sessions that ask for attention are shown. A program asks by
@@ -263,6 +266,7 @@ func DefaultConfig() Config {
 		Behaviour: BehaviourConfig{
 			CreateSessionOnStart: true,
 			ConfirmKill:          true,
+			RestoreWindows:       true,
 		},
 		Attention: AttentionConfig{
 			MoveToTop: true,

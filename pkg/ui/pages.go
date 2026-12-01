@@ -154,9 +154,9 @@ func (w *Window) popupPageMenu(pg *page, ev *gdk.EventButton) {
 	popover.Popup()
 }
 
-// addPage adds a page with a pane to the window, after the current page, and returns
+// addPage adds a page with a pane to the window, at an index of its pages, and returns
 // it. It isn't shown until showPage.
-func (w *Window) addPage(name string, first *Pane) *page {
+func (w *Window) addPage(name string, first *Pane, at int) *page {
 	w.nextPageID++
 	if name == "" {
 		name = "Page " + strconv.Itoa(len(w.pages)+1)
@@ -165,7 +165,6 @@ func (w *Window) addPage(name string, first *Pane) *page {
 	pg.layout.area.ShowAll()
 	w.pageStack.AddNamed(pg.layout.area, strconv.Itoa(pg.id))
 	pg.tab = w.newPageTab(pg)
-	at := slices.Index(w.pages, w.page) + 1
 	w.pages = slices.Insert(w.pages, at, pg)
 	w.strip.tabs.PackStart(pg.tab.button, false, false, 0)
 	w.strip.tabs.ReorderChild(pg.tab.button, at)
@@ -177,7 +176,7 @@ func (w *Window) addPage(name string, first *Pane) *page {
 func (w *Window) NewPage() {
 	first := newPane(w)
 	first.showEmpty("Empty page", "Choose a session from the list, or start a new one.", false)
-	w.showPage(w.addPage("", first))
+	w.showPage(w.addPage("", first, slices.Index(w.pages, w.page)+1))
 	first.Focus()
 }
 

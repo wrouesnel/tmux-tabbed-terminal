@@ -105,14 +105,19 @@ func (a *App) checkInstall() {
 }
 
 // restoredWindow is a window open before a restart, to open again after it.
+// It's also how windows are remembered between runs.
 type restoredWindow struct {
-	Session   string `json:"session,omitempty"`
-	Sidebar   bool   `json:"sidebar"`
-	X         int    `json:"x"`
-	Y         int    `json:"y"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
-	Maximized bool   `json:"maximized,omitempty"`
+	// Session is the session a window of a version before pages showed.
+	Session   string `json:"session,omitempty"   yaml:"session,omitempty"`
+	Sidebar   bool   `json:"sidebar"             yaml:"sidebar"`
+	X         int    `json:"x"                   yaml:"x"`
+	Y         int    `json:"y"                   yaml:"y"`
+	Width     int    `json:"width"               yaml:"width"`
+	Height    int    `json:"height"              yaml:"height"`
+	Maximized bool   `json:"maximized,omitempty" yaml:"maximized,omitempty"`
+	// Pages are the window's pages, and Page the one shown.
+	Pages []savedPage `json:"pages,omitempty" yaml:"pages,omitempty"`
+	Page  int         `json:"page,omitempty"  yaml:"page,omitempty"`
 }
 
 // restart closes every window and starts the installed version, which opens them again
@@ -120,18 +125,12 @@ type restoredWindow struct {
 func (a *App) restart() {
 	a.restore = a.restore[:0]
 	for w := range a.windows {
-		p := w.terminalPane
-		if p == nil || p.closed {
-			p = w.activePane
+		if r, ok := w.describe(); ok {
+			a.restore = append(a.restore, r)
 		}
-		r := restoredWindow{Sidebar: w.sidebar.root.GetVisible(), Maximized: w.window.IsMaximized()}
-		if p.running {
-			r.Session = p.SessionKey()
-		}
-		r.X, r.Y = w.window.GetPosition()
-		r.Width, r.Height = w.window.GetSize()
-		a.restore = append(a.restore, r)
 	}
+	// What's open now is also what the next start, after this one, opens.
+	a.saveWindows()
 	a.restarting = true
 	for w := range a.windows {
 		w.window.Destroy()
@@ -161,16 +160,22 @@ func (a *App) takeRestore() {
 	}
 }
 
-// restoreWindows opens the windows a restart left to open again. It returns false if
-// there were none.
+// restoreWindows opens the windows a restart left to open again, or else those open when
+// the application last closed. It returns false if there were none.
 func (a *App) restoreWindows() bool {
+	if len(a.restore) == 0 && a.cfg.Behaviour.RestoreWindows {
+		a.restore = a.state.Windows
+	}
 	if len(a.restore) == 0 {
 		return false
 	}
 	for _, r := range a.restore {
 		w := a.addWindow()
 		w.setSidebarVisible(r.Sidebar)
-		if r.Session != "" {
+		switch {
+		case len(r.Pages) > 0:
+			w.restorePages(r.Pages, r.Page)
+		case r.Session != "":
 			w.activePane.Show(r.Session)
 		}
 		w.refresh()
