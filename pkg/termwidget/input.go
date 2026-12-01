@@ -93,6 +93,9 @@ func (t *Terminal) typed(b []byte) {
 		t.redrawAll()
 	}
 	t.write(b)
+	for _, fn := range t.onCommit {
+		fn()
+	}
 }
 
 // mouseButtons maps GDK's buttons to the program's.

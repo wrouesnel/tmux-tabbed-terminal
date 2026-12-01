@@ -334,7 +334,7 @@ func (a *App) reloadAppearance() {
 	}
 
 	for w := range a.windows {
-		for _, p := range w.panes() {
+		for _, p := range w.allPanes() {
 			a.appearance.Apply(p.term)
 		}
 	}
@@ -590,7 +590,7 @@ func (a *App) refreshAll() {
 // session, as its Reattach button would.
 func (a *App) reattachAll() {
 	for w := range a.windows {
-		for _, p := range w.panes() {
+		for _, p := range w.allPanes() {
 			if p.awaitsReattach() {
 				p.reattach()
 			}
@@ -737,7 +737,7 @@ func (a *App) visibleSessions() map[string]bool {
 func (a *App) ownTTYs() map[string]bool {
 	ttys := reuse(&a.ttys)
 	for w := range a.windows {
-		for _, p := range w.panes() {
+		for _, p := range w.allPanes() {
 			if p.tty != "" && p.hostName == LocalHost {
 				ttys[p.tty] = true
 			}
@@ -751,7 +751,7 @@ func (a *App) ownTTYs() map[string]bool {
 func (a *App) ownClients() map[string]int {
 	counts := reuse(&a.clients)
 	for w := range a.windows {
-		for _, p := range w.panes() {
+		for _, p := range w.allPanes() {
 			if p.Running() {
 				counts[p.SessionKey()]++
 			}
@@ -789,7 +789,7 @@ func (a *App) applySnapshot(h *Host, snap *tmux.Snapshot, err error) {
 	// A local client may have switched session inside tmux.
 	if h.Local() {
 		for w := range a.windows {
-			for _, p := range w.panes() {
+			for _, p := range w.allPanes() {
 				p.syncSession(snap)
 			}
 		}
@@ -962,7 +962,7 @@ func (a *App) saveState() {
 func (a *App) endDrag() {
 	a.dragKey = ""
 	for w := range a.windows {
-		for _, p := range w.panes() {
+		for _, p := range w.allPanes() {
 			p.hideDropZone()
 		}
 	}

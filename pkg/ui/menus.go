@@ -37,6 +37,9 @@ var accelerators = func() map[string][]string {
 		"win.find-session":   {"<Primary><Shift>f"},
 		"win.fullscreen":     {"F11"},
 		"win.rename-session": {"<Primary><Shift>r"},
+		"win.new-page":       {"<Primary><Shift>p"},
+		"win.next-page":      {"<Primary><Alt>Page_Down"},
+		"win.prev-page":      {"<Primary><Alt>Page_Up"},
 	}
 	for i := 1; i <= tabShortcuts; i++ {
 		accels["win.switch-to-"+strconv.Itoa(i)] = []string{"<Alt>" + strconv.Itoa(i)}
@@ -117,6 +120,7 @@ func mainMenu() *glib.MenuModel {
 		section("New Window", "app.new-window", "New Session", "win.new-session"),
 		section("Copy", "win.copy", "Paste", "win.paste"),
 		section("Split Right", "win.split-right", "Split Down", "win.split-down", "Close Pane", "win.close-pane"),
+		section("New Page", "win.new-page", "Rename Page…", "win.rename-page", "Close Page", "win.close-page"),
 		section("Rename Session…", "win.rename-session", "Kill Session…", "win.kill-session"),
 		section("Zoom In", "win.zoom-in", "Zoom Out", "win.zoom-out", "Normal Size", "win.zoom-normal"),
 		section("Find Session…", "win.find-session", "Group Sessions by Application", "win.group-sessions"),

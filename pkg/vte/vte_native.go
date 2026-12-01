@@ -50,6 +50,9 @@ func (t *Terminal) Start(cmd *exec.Cmd) (string, error) { return t.t.Start(cmd) 
 // OnContentsChanged calls fn whenever the visible contents change.
 func (t *Terminal) OnContentsChanged(fn func()) { t.t.OnContentsChanged(fn) }
 
+// OnCommit calls fn whenever input typed or pasted is sent to the program.
+func (t *Terminal) OnCommit(fn func()) { t.t.OnCommit(fn) }
+
 // SetFont sets the font from a Pango font description such as "Monospace 11".
 func (t *Terminal) SetFont(desc string) { t.t.SetFont(desc) }
 

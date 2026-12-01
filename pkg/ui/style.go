@@ -171,6 +171,23 @@ row:selected .ttt-busy-dot, row:selected .ttt-unseen-dot {
 	font-size: smaller;
 	font-weight: bold;
 }
+/* The page strip, over the tab bar: each page's name and how many sessions it shows,
+   with how many ask for attention. */
+.ttt-page-strip {
+	border-bottom: 1px solid @borders;
+}
+.ttt-page-count {
+	font-size: smaller;
+	opacity: 0.6;
+}
+.ttt-page-attention {
+	background-color: @warning_color;
+	color: shade(@warning_color, 0.25);
+	border-radius: 9px;
+	padding: 0 6px;
+	font-size: smaller;
+	font-weight: bold;
+}
 .ttt-attention-title .title {
 	color: @warning_color;
 }

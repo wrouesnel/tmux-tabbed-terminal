@@ -265,10 +265,15 @@ func newPane(w *Window) *Pane {
 	p.term.Connect("key-press-event", func() bool {
 		p.hidePreview()
 		w.shelf.hover.hide()
+		return false
+	})
+	// Input the terminal sends its program, typed or pasted, takes back the session's
+	// request for attention, if that's how requests are cleared. Shortcuts the
+	// application takes, such as switching pages, aren't sent, so don't.
+	p.term.OnCommit(func() {
 		if p.running && p.file == nil {
 			w.app.noteTyping(p.SessionKey())
 		}
-		return false
 	})
 
 	p.term.Connect("scroll-event", func(_ interface{}, ev *gdk.Event) bool {

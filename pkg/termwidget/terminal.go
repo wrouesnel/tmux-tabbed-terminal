@@ -58,9 +58,11 @@ type Terminal struct {
 	generation int
 
 	onContents []func()
-	damage     damage
-	sel        selection
-	matches    matcher
+	// onCommit are called with each input typed or pasted, as VTE's commit signal.
+	onCommit []func()
+	damage   damage
+	sel      selection
+	matches  matcher
 
 	mouseButton int     // the button reported down to the program, or ButtonNone
 	mouseCell   [2]int  // the cell motion was last reported at
@@ -229,6 +231,12 @@ func (t *Terminal) write(b []byte) {
 // OnContentsChanged calls fn whenever the visible contents change.
 func (t *Terminal) OnContentsChanged(fn func()) {
 	t.onContents = append(t.onContents, fn)
+}
+
+// OnCommit calls fn whenever input typed or pasted is sent to the program, as VTE's
+// commit signal does. Mouse reports and replies to the program's queries don't count.
+func (t *Terminal) OnCommit(fn func()) {
+	t.onCommit = append(t.onCommit, fn)
 }
 
 // SetSize sets the terminal's size in cells, and asks for room for it, as VTE does. The

@@ -243,6 +243,12 @@ func (t *Terminal) OnContentsChanged(fn func()) {
 	t.Connect("contents-changed", fn)
 }
 
+// OnCommit calls fn whenever input typed or pasted is sent to the program: VTE's commit
+// signal. Mouse reports and replies to the program's queries don't count.
+func (t *Terminal) OnCommit(fn func()) {
+	t.Connect("commit", fn)
+}
+
 // SetFont sets the font from a Pango font description such as "Monospace 11".
 func (t *Terminal) SetFont(desc string) {
 	cdesc := C.CString(desc)

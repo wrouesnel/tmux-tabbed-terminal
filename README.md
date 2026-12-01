@@ -169,6 +169,16 @@ or split the window to watch several sessions side by side.
   their dividers can be dragged. The Move to New Window button in a pane's header moves
   the pane, a session or a file preview, to a window of its own, where it was on the
   screen, with the session list hidden.
+* **Pages.** A window can have several pages, each its own arrangement of split panes
+  showing any sessions from any hosts, such as one page for builds and one for agents.
+  New Page (Ctrl+Shift+P) adds one; a strip of page tabs then shows above the panes, each
+  with how many sessions it shows, and an orange count of those that need
+  [attention](#sessions-that-need-attention). Click a tab, or press Ctrl+Alt+PgUp and
+  Ctrl+Alt+PgDn, to switch pages; double-click or right-click one to rename it, and
+  right-click it to close it, which leaves its sessions running. A session can be on
+  several pages. Clicking a session in the list that's on another page, and not this
+  one, goes to that page; the blue edge in the list marks the sessions on the page shown.
+  Closing a page's last pane closes the page.
 * **Scrolling.** The mouse wheel scrolls tmux's history, speeding up the faster the wheel
   spins. A scrollbar beside each terminal shows where you are in tmux's history (not
   the terminal's, which tmux redraws in place) and scrolls it when dragged. Both work

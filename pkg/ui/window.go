@@ -57,8 +57,15 @@ type Window struct {
 	// content is the terminal side of the window: the tab bar over the panes.
 	content *gtk.Box
 	// main is the content with the download toast over it.
-	main       *gtk.Overlay
-	tabs       *tabBar
+	main *gtk.Overlay
+	tabs *tabBar
+	// pages are the window's pages, in order, page the one shown, in pageStack, and strip
+	// their tabs. layout is the shown page's.
+	pages      []*page
+	page       *page
+	pageStack  *gtk.Stack
+	strip      *pageStrip
+	nextPageID int
 	layout     *layout
 	activePane *Pane
 	// previewPane is the pane which last previewed a file, where the next file previewed
@@ -87,6 +94,9 @@ type Window struct {
 	// polls, and making them each time was a steady source of garbage on long runs.
 	shown      map[string]bool
 	subtitleOf windowSubtitleOf
+	// everyPane is allPanes' result, and pageSessions updatePageTabs' scratch space.
+	everyPane    []*Pane
+	pageSessions map[string]bool
 }
 
 func newWindow(app *App) *Window {
@@ -102,14 +112,18 @@ func newWindow(app *App) *Window {
 	w.window.SetTitlebar(w.header)
 
 	w.sidebar = newSidebar(w)
+	w.strip = newPageStrip(w)
+	w.pageStack, _ = gtk.StackNew()
 	first := newPane(w)
-	w.layout = newLayout(first)
+	w.page = w.addPage("", first)
+	w.layout = w.page.layout
 	w.activePane, w.terminalPane = first, first
 	w.tabs = newTabBar(w)
 	w.tabs.wanted = true
 	w.content, _ = gtk.BoxNew(gtk.ORIENTATION_VERTICAL, 0)
+	w.content.PackStart(w.strip.root, false, false, 0)
 	w.content.PackStart(w.tabs.root, false, false, 0)
-	w.content.PackStart(w.layout.area, true, true, 0)
+	w.content.PackStart(w.pageStack, true, true, 0)
 	// The download toast floats over the content, so that showing it doesn't move or
 	// resize the terminals.
 	w.downloads = newDownloadBar(w)
@@ -214,6 +228,13 @@ func (w *Window) installActions() {
 	add("split-right", func() { w.SplitActive(gtk.ORIENTATION_HORIZONTAL) })
 	add("split-down", func() { w.SplitActive(gtk.ORIENTATION_VERTICAL) })
 	add("close-pane", func() { w.ClosePane(w.activePane) })
+	add("new-page", w.NewPage)
+	add("next-page", func() { w.cyclePage(1) })
+	add("prev-page", func() { w.cyclePage(-1) })
+	add("rename-page", func() { w.renamePage(w.page) })
+	add("close-page", func() { w.closePage(w.page) })
+	addStr("page-rename", func(id string) { w.renamePage(w.pageByID(id)) })
+	addStr("page-close", func(id string) { w.closePage(w.pageByID(id)) })
 	add("copy", func() { w.activePane.copySelection() })
 	add("paste", func() { w.activePane.term.PasteClipboard() })
 	add("open-link", func() { w.openLinkFile(w.contextLink) })
@@ -365,9 +386,10 @@ func (w *Window) syncGroupAction() {
 
 // placeTabs puts the tab bar above or below the panes, as the application is set to.
 func (w *Window) placeTabs() {
-	position := 0
+	// Under the page strip, and above or below the pages.
+	position := 1
 	if w.app.tabsBottom {
-		position = 1
+		position = 2
 	}
 	w.content.ReorderChild(w.tabs.root, position)
 	setClass(w.tabs.root, "ttt-tabbar-bottom", w.app.tabsBottom)
@@ -377,7 +399,7 @@ func (w *Window) placeTabs() {
 func (w *Window) syncTabsAction() {
 	w.tabsAction.SetState(glib.VariantFromBoolean(w.app.showTabs))
 	w.tabs.syncVisible()
-	for _, p := range w.panes() {
+	for _, p := range w.allPanes() {
 		p.tabs.syncVisible()
 	}
 }
@@ -398,6 +420,9 @@ func (w *Window) updateActionState() {
 	_, s := w.app.lookup(w.sessionPane().SessionKey())
 	hasSession := s != nil
 	w.actions["rename-session"].SetEnabled(hasSession)
+	w.actions["close-page"].SetEnabled(len(w.pages) > 1)
+	w.actions["next-page"].SetEnabled(len(w.pages) > 1)
+	w.actions["prev-page"].SetEnabled(len(w.pages) > 1)
 	w.actions["kill-session"].SetEnabled(hasSession)
 	w.actions["save-scrollback"].SetEnabled(hasSession)
 	w.actions["save-scrollback-as"].SetEnabled(hasSession)
@@ -423,6 +448,14 @@ func (w *Window) setActivePane(p *Pane) {
 // ShowSession shows a session in the active pane, or while a preview is active, in the
 // terminal pane whose session the window shows.
 func (w *Window) ShowSession(id string) {
+	if !w.showsSession(id) {
+		// On another page, and not this one: go there.
+		if pg, shown := w.pageShowing(id); pg != nil {
+			w.showPage(pg)
+			shown.Focus()
+			return
+		}
+	}
 	p := w.sessionPane()
 	p.Show(id)
 	p.Focus()
@@ -581,12 +614,37 @@ func (w *Window) placeSidebar() {
 // ClosePane closes a pane. Its session keeps running. Closing the last pane closes the
 // window.
 func (w *Window) ClosePane(p *Pane) {
-	sibling := w.layout.Remove(p)
+	pg := w.pageOf(p)
+	if pg == nil {
+		return
+	}
+	sibling := pg.layout.Remove(p)
 	if sibling == nil {
-		w.window.Close()
+		// The page's last pane: the page closes with it, or the window with its last page.
+		if len(w.pages) > 1 {
+			w.closePage(pg)
+		} else {
+			w.window.Close()
+		}
 		return
 	}
 	p.close()
+	if pg != w.page {
+		// On a page not shown, as when its session ends.
+		for _, kept := range []**Pane{&pg.active, &pg.terminal, &pg.preview} {
+			if *kept == p {
+				*kept = nil
+			}
+		}
+		if pg.active == nil {
+			pg.active = sibling.firstLeaf()
+		}
+		if pg.terminal == nil {
+			pg.terminal = pg.active
+		}
+		w.refresh()
+		return
+	}
 	if w.activePane == p {
 		w.activePane = sibling.firstLeaf()
 	}
@@ -641,7 +699,7 @@ func (w *Window) showsSession(key string) bool {
 // running, and the panes show the page for a detached session, as when it's detached
 // from elsewhere.
 func (w *Window) DetachSession(key string) {
-	for _, p := range w.panes() {
+	for _, p := range w.allPanes() {
 		if p.running && p.SessionKey() == key {
 			p.detach()
 		}
@@ -675,7 +733,7 @@ func (w *Window) paneExited(p *Pane) {
 			p.showEmpty("Detached", fmt.Sprintf("The session “%s” is still running.", w.app.sessionName(key)), true)
 		case err != nil:
 			p.showEmpty("Disconnected", fmt.Sprintf("Could not reach %s: %v", h.Name, err), true)
-		case len(w.panes()) > 1:
+		case w.pageOf(p) != nil && len(w.pageOf(p).layout.Panes()) > 1:
 			w.ClosePane(p)
 			return
 		default:
@@ -881,7 +939,7 @@ func (w *Window) syncReattachAll() {
 		return
 	}
 	waiting := false
-	for _, p := range w.panes() {
+	for _, p := range w.allPanes() {
 		waiting = waiting || p.awaitsReattach()
 	}
 	w.reattachAllAction.SetEnabled(waiting)
@@ -896,6 +954,7 @@ func (w *Window) refresh() {
 
 	shown, selected := w.shownSessions()
 	w.sidebar.update(shown, selected)
+	w.updatePageTabs()
 	// Split, each pane shows its own session's windows instead. The window's bar keeps
 	// following the focused pane, for Alt+number.
 	w.tabs.update(selected)
@@ -932,6 +991,14 @@ func (w *Window) refresh() {
 	}
 	if p := w.activePane; selected == "" && p != nil && p.file != nil {
 		title, subtitle = p.file.title(), p.file.path.GetLabel()
+	}
+	if len(w.pages) > 1 {
+		// Which page is shown comes first.
+		if subtitle == "" {
+			subtitle = w.page.name
+		} else {
+			subtitle = w.page.name + " · " + subtitle
+		}
 	}
 	if w.status != "" {
 		subtitle = w.status
@@ -1037,7 +1104,7 @@ func windowSubtitle(aw *tmux.Window) string {
 
 // destroyed releases the window's panes when it closes.
 func (w *Window) destroyed() {
-	for _, p := range w.panes() {
+	for _, p := range w.allPanes() {
 		p.close()
 	}
 }
