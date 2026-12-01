@@ -253,6 +253,7 @@ func (w *Window) installActions() {
 	addStr("session-rename", w.RenameSession)
 	addStr("window-rename", w.RenameWindow)
 	addStr("session-kill", w.KillSession)
+	addStr("session-dismiss-attention", w.app.dismissAttention)
 	addStr("session-save-scrollback", func(key string) { w.SaveScrollback(key, false) })
 	addStr("session-save-scrollback-as", func(key string) { w.SaveScrollback(key, true) })
 	add("save-scrollback", func() { w.SaveScrollback(w.sessionPane().SessionKey(), false) })
@@ -901,16 +902,19 @@ func (w *Window) refresh() {
 	w.tabs.setWanted(!split)
 
 	now := timeNow()
+	highlight := w.app.attention().Highlight
 	for _, p := range panes {
 		name := "Empty"
-		busy := false
+		busy, asking := false, false
 		switch {
 		case p.file != nil:
 			name = p.file.title()
 		case p.running:
 			name = w.app.sessionName(p.SessionKey())
 			busy = w.app.tracker.State(p.SessionKey(), now).Active
+			_, asking = w.app.attentionReason(p.SessionKey())
 		}
+		p.showAttention(asking && highlight)
 		p.updateHeader(name, busy, split)
 		session := ""
 		if p.running && p.file == nil {
@@ -932,6 +936,16 @@ func (w *Window) refresh() {
 	if w.status != "" {
 		subtitle = w.status
 	}
+	if attention := w.app.attentionTitle(); attention != "" {
+		// The session's name moves to the subtitle, which keeps the start of its own.
+		if subtitle == "" {
+			subtitle = title
+		} else {
+			subtitle = title + " · " + subtitle
+		}
+		title = attention
+	}
+	setClass(w.header, "ttt-attention-title", w.app.attentionTitle() != "")
 	w.header.SetTitle(title)
 	w.header.SetSubtitle(subtitle)
 	w.window.SetTitle(title)

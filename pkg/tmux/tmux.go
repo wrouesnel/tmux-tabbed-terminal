@@ -337,6 +337,12 @@ type Window struct {
 	// Panes is how many panes the window has, and Width how many columns it is wide.
 	Panes int
 	Width int
+	// Bell is set when a bell rang in the window and tmux hasn't cleared it, which it
+	// does once a client shows the window.
+	Bell bool
+	// Attention is what the window's program asked for attention with, by setting the
+	// user option @ttt-attention on the window, its active pane or its session, or "".
+	Attention string
 	// Title is the title of the window's active pane.
 	Title string
 }
@@ -363,6 +369,31 @@ func (s *Session) Activity() time.Time {
 		}
 	}
 	return latest
+}
+
+// Attention returns what the session asked for attention with: the request of its
+// current window, or else of its first window with one. It's "" if none has.
+func (s *Session) Attention() string {
+	if w := s.ActiveWindow(); w != nil && w.Attention != "" {
+		return w.Attention
+	}
+	for i := range s.Windows {
+		if s.Windows[i].Attention != "" {
+			return s.Windows[i].Attention
+		}
+	}
+	return ""
+}
+
+// Bell reports whether a bell rang in any of the session's windows, and tmux hasn't
+// cleared it.
+func (s *Session) Bell() bool {
+	for i := range s.Windows {
+		if s.Windows[i].Bell {
+			return true
+		}
+	}
+	return false
 }
 
 // ActiveWindow returns the session's current window, or nil if it has none.
@@ -462,7 +493,7 @@ var (
 		"#{window_activity}", "#{pane_current_command}", "#{window_name}", "#{pane_current_path}",
 		"#{pane_id}", "#{alternate_on}", "#{mouse_any_flag}", "#{pane_in_mode}",
 		historyFormat, "#{pane_height}", "#{scroll_position}", "#{window_panes}", "#{window_width}",
-		"#{pane_title}",
+		"#{window_bell_flag}", "#{" + AttentionOption + "}", "#{pane_title}",
 	}, fieldSep)
 	// historyFormat is a window's history size, for the scrollbar of a pane showing its
 	// session, so only for attached sessions, and 0 for others. A busy pane's history
@@ -1055,8 +1086,10 @@ func parseWindow(fields []string) Window {
 		Scroll:          parseScroll(fields[13], fields[14], fields[15]),
 		Panes:           atoi(fields[16]),
 		Width:           atoi(fields[17]),
+		Bell:            fields[18] == "1",
+		Attention:       fields[19],
 		// The title may contain the separator: splitFields left it in the last field.
-		Title: fields[18],
+		Title: fields[20],
 	}
 }
 
@@ -1078,9 +1111,11 @@ func parseWindowAfter(fields [][]byte, was *Window) Window {
 		Scroll: ScrollState{
 			History: atoiBytes(fields[13]), Height: atoiBytes(fields[14]), Position: atoiBytes(fields[15]),
 		},
-		Panes: atoiBytes(fields[16]),
-		Width: atoiBytes(fields[17]),
-		Title: reuse(fields[18], was.Title),
+		Panes:     atoiBytes(fields[16]),
+		Width:     atoiBytes(fields[17]),
+		Bell:      string(fields[18]) == "1",
+		Attention: reuse(fields[19], was.Attention),
+		Title:     reuse(fields[20], was.Title),
 	}
 }
 
@@ -1094,7 +1129,7 @@ func monitorFlagBytes(flags []byte) bool {
 
 // windowFields is how many fields a window's line has. The last, its title, may itself
 // contain the separator.
-const windowFields = 19
+const windowFields = 21
 
 // splitFields splits a line of the snapshot at the separator into dst, which it returns.
 // Once dst is full, the rest of the line, separators and all, is its last field.
@@ -1167,6 +1202,33 @@ func (c *Client) RenameSession(ctx context.Context, session string, name string)
 		// client's status line when none is attached.
 		return nil
 	}
+	return err
+}
+
+// AttentionOption is the user option a program sets to ask for attention, on its
+// window, its pane or its session, with what it wants as the value:
+//
+//	tmux set-option -w -t "$TMUX_PANE" @ttt-attention "Claude is waiting for your input"
+const AttentionOption = "@ttt-attention"
+
+// ClearAttention takes back a session's requests for attention: AttentionOption on the
+// session, on each of its windows, and on each window's active pane, where the window
+// had one. tmux before 3.0 has no pane options, and fails the pane's command, so those
+// come last.
+func (c *Client) ClearAttention(ctx context.Context, s *Session) error {
+	args := []string{"set-option", "-q", "-u", "-t", s.ID, AttentionOption}
+	panes := []string{}
+	for i := range s.Windows {
+		w := &s.Windows[i]
+		if w.Attention == "" {
+			continue
+		}
+		args = append(args, ";", "set-option", "-q", "-w", "-u", "-t", w.ID, AttentionOption)
+		if w.PaneID != "" {
+			panes = append(panes, ";", "set-option", "-q", "-p", "-u", "-t", w.PaneID, AttentionOption)
+		}
+	}
+	_, err := c.run(ctx, append(args, panes...)...)
 	return err
 }
 

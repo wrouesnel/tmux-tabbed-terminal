@@ -155,6 +155,12 @@ or split the window to watch several sessions side by side.
   its pane header. A session that produced output while it wasn't on screen is shown in bold
   with a dot until you look at it. Activity comes from tmux's own `window_activity`
   time, so it works for sessions that aren't displayed.
+* **Attention.** A program in a session, on any host, can ask for you, as Claude Code does
+  when it wants permission or an answer. The session is listed under **Needs attention**
+  at the top of the list, in the theme's warning color, with what it asks; the title bar
+  says how many sessions need attention, and the session's pane header says so too, with
+  a ✕ to dismiss it. Typing in the session takes the request back. See
+  [Sessions that need attention](#sessions-that-need-attention).
 * **Splits.** Split a pane right or down, then pick a session for the new pane from
   the list. Or drag a session from the list onto a pane, as in VS Code: drop it near an
   edge to split that side, or in the middle to show it in that pane. Drag it out of the
@@ -312,6 +318,62 @@ offers to, the title bar has a Reattach All button, which reattaches every such 
 every window at once, such as after a remote host comes back. If its session
 ends, the pane closes, or, if it's the only pane, moves on to the most recently active
 session.
+
+## Sessions that need attention
+
+A program asks for attention by setting the tmux option `@ttt-attention` on its window,
+with what it wants as the value; unsetting it takes the request back:
+
+```sh
+tmux set-option -w -t "$TMUX_PANE" @ttt-attention "Build failed"
+tmux set-option -wu -t "$TMUX_PANE" @ttt-attention
+```
+
+It's an ordinary tmux option, read with each poll of the session's host, so it works the
+same on this machine, on a remote host and through the agent, without anything else
+installed there. It can also be set on a pane (tmux 3.0 and later) or a whole session.
+
+For [Claude Code](https://code.claude.com/docs/en/hooks), add hooks like these to
+`~/.claude/settings.json` on the host it runs on. They mark the window when Claude waits
+for permission, an answer or your next prompt, and unmark it when you send one:
+
+```json
+{
+  "hooks": {
+    "Notification": [
+      {"matcher": "permission_prompt", "hooks": [{"type": "command",
+        "command": "[ -z \"$TMUX_PANE\" ] || tmux set-option -w -t \"$TMUX_PANE\" @ttt-attention 'Claude needs your permission'"}]},
+      {"matcher": "elicitation_dialog", "hooks": [{"type": "command",
+        "command": "[ -z \"$TMUX_PANE\" ] || tmux set-option -w -t \"$TMUX_PANE\" @ttt-attention 'Claude has a question for you'"}]},
+      {"matcher": "idle_prompt", "hooks": [{"type": "command",
+        "command": "[ -z \"$TMUX_PANE\" ] || tmux set-option -w -t \"$TMUX_PANE\" @ttt-attention 'Claude is waiting for your input'"}]}
+    ],
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command",
+        "command": "[ -z \"$TMUX_PANE\" ] || tmux set-option -wu -t \"$TMUX_PANE\" @ttt-attention"}]}
+    ]
+  }
+}
+```
+
+How a request shows is chosen under Attention in Preferences, or in the configuration
+file's `attention:` section:
+
+* **List them at the top**: under Needs attention, oldest first, above the pinned sessions
+  and every host. The session's own row stays in its host's list, faded. Off, the row is
+  only highlighted where it is.
+* **Highlight them**: the warning color in the list, and on the pane's header, which shows
+  even when the window isn't split.
+* **Say so in the title bar**: "2 sessions need attention", with the session's own title
+  after it.
+* **Count a bell as asking**: a bell rung in a session asks too, until tmux clears it when
+  the window is shown. Off by default, since shells ring it for small things.
+* **Notify while away**: a desktop notification for each new request while no window of
+  the application is focused. Clicking it shows the session.
+* **Clear a request**: when you type in the session (the default), or as soon as a focused
+  window shows it. Either way the option is unset in tmux, so every client of the session
+  sees it go, and the program can take it back itself. Dismiss Request for Attention in
+  the session's menu, or the ✕ on its pane, always does.
 
 ## Configuration
 

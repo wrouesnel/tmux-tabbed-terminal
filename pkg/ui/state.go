@@ -42,9 +42,40 @@ type uiState struct {
 	// UseAgent is whether remote hosts are reached through the agent, as chosen in
 	// Preferences.
 	UseAgent *bool `yaml:"use-agent,omitempty"`
+	// Attention is what was chosen in Preferences for sessions that ask for attention.
+	Attention AttentionPrefs `yaml:"attention,omitempty"`
 	// KeySetupDeclined are the hosts the user would rather log in to with a password
 	// than be offered an ssh key for again.
 	KeySetupDeclined []string `yaml:"key-setup-declined,omitempty"`
+}
+
+// AttentionPrefs are the choices made in Preferences for sessions that ask for
+// attention. Unset ones fall back to the configuration file.
+type AttentionPrefs struct {
+	MoveToTop *bool   `yaml:"move-to-top,omitempty"`
+	Highlight *bool   `yaml:"highlight,omitempty"`
+	TitleBar  *bool   `yaml:"title-bar,omitempty"`
+	Bell      *bool   `yaml:"bell,omitempty"`
+	Clear     *string `yaml:"clear,omitempty"`
+	Notify    *bool   `yaml:"notify,omitempty"`
+}
+
+// over returns cfg with the choices made applied.
+func (p AttentionPrefs) over(cfg AttentionConfig) AttentionConfig {
+	set := func(dst *bool, src *bool) {
+		if src != nil {
+			*dst = *src
+		}
+	}
+	set(&cfg.MoveToTop, p.MoveToTop)
+	set(&cfg.Highlight, p.Highlight)
+	set(&cfg.TitleBar, p.TitleBar)
+	set(&cfg.Bell, p.Bell)
+	set(&cfg.Notify, p.Notify)
+	if p.Clear != nil {
+		cfg.Clear = *p.Clear
+	}
+	return cfg
 }
 
 // PinnedSession is a session pinned to the top of the list. It's pinned by name rather

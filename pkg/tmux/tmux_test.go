@@ -174,6 +174,80 @@ func TestSelectWindow(t *testing.T) {
 	}
 }
 
+// TestAttention sets a request for attention as a program would, on a window, a pane or
+// a session, and clears it.
+func TestAttention(t *testing.T) {
+	ctx := context.Background()
+	c := newTestClient(t)
+	tmuxRun := func(args ...string) {
+		t.Helper()
+		argv := c.Argv(args...)
+		if out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput(); err != nil { //nolint:gosec // test
+			t.Fatalf("%v: %v: %s", args, err, out)
+		}
+	}
+	id, err := c.NewSession(ctx, "agent", t.TempDir())
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	tmuxRun("new-window", "-d", "-t", id)
+	attention := func() (*tmux.Session, string) {
+		t.Helper()
+		snap, err := c.Snapshot(ctx)
+		if err != nil {
+			t.Fatalf("Snapshot: %v", err)
+		}
+		return snap.Session(id), snap.Session(id).Attention()
+	}
+	if _, got := attention(); got != "" {
+		t.Fatalf("attention before any request: %q", got)
+	}
+	// Set on the second window, which isn't the current one, through a pane in it.
+	s, _ := attention()
+	second := s.Windows[1]
+	tmuxRun("set-option", "-w", "-t", second.PaneID, tmux.AttentionOption, "Claude needs your permission")
+	s, got := attention()
+	if got != "Claude needs your permission" || s.Windows[0].Attention != "" {
+		t.Fatalf("window request: got %q, windows %+v", got, s.Windows)
+	}
+	if err := c.ClearAttention(ctx, s); err != nil {
+		t.Fatalf("ClearAttention: %v", err)
+	}
+	if _, got := attention(); got != "" {
+		t.Fatalf("window request after clearing: %q", got)
+	}
+
+	// On the session: every window has it, and clearing takes it from the session.
+	tmuxRun("set-option", "-t", id, tmux.AttentionOption, "waiting")
+	s, got = attention()
+	if got != "waiting" {
+		t.Fatalf("session request: got %q", got)
+	}
+	if err := c.ClearAttention(ctx, s); err != nil {
+		t.Fatalf("ClearAttention: %v", err)
+	}
+	if _, got := attention(); got != "" {
+		t.Fatalf("session request after clearing: %q", got)
+	}
+
+	// On the current window's pane, where tmux has pane options.
+	if v, _ := c.ServerVersion(ctx); strings.HasPrefix(v, "2.") {
+		return
+	}
+	s, _ = attention()
+	tmuxRun("set-option", "-p", "-t", s.ActiveWindow().PaneID, tmux.AttentionOption, "pane")
+	s, got = attention()
+	if got != "pane" {
+		t.Fatalf("pane request: got %q", got)
+	}
+	if err := c.ClearAttention(ctx, s); err != nil {
+		t.Fatalf("ClearAttention: %v", err)
+	}
+	if _, got := attention(); got != "" {
+		t.Fatalf("pane request after clearing: %q", got)
+	}
+}
+
 func TestNewAndRenameWindow(t *testing.T) {
 	ctx := context.Background()
 	c := newTestClient(t)
@@ -221,11 +295,11 @@ func TestNewAndRenameWindow(t *testing.T) {
 func TestParseSnapshot(t *testing.T) {
 	out := strings.ReplaceAll("S\t$1\tmain\t100\t2\n"+
 		"S\t$2\tother\t200\t0\n"+
-		"W\t$1\t@2\t1\t1\t150\tvim\teditor\t/src\t%5\t1\t0\t1\t500\t40\t12\t2\t120\ttitle\twith sep\n"+
+		"W\t$1\t@2\t1\t1\t150\tvim\teditor\t/src\t%5\t1\t0\t1\t500\t40\t12\t2\t120\t0\t\ttitle\twith sep\n"+
 		// Windows of different sessions may come in any order.
-		"W\t$2\t@3\t0\t1\t0\tbash\tsecond\t/\t%6\t0\t0\t0\t0\t40\t\t1\t80\t\n"+
-		"W\t$1\t@1\t0\t0\t300\tbash\tshell\t/home\t%4\t0\t0\t0\t0\t40\t\t1\t80\t\n"+
-		"W\t$9\t@9\t0\t1\t1\tbash\torphan\t/\t%9\t0\t0\t0\t0\t40\t\t1\t80\t\n"+
+		"W\t$2\t@3\t0\t1\t0\tbash\tsecond\t/\t%6\t0\t0\t0\t0\t40\t\t1\t80\t1\tClaude is waiting\t\n"+
+		"W\t$1\t@1\t0\t0\t300\tbash\tshell\t/home\t%4\t0\t0\t0\t0\t40\t\t1\t80\t0\t\t\n"+
+		"W\t$9\t@9\t0\t1\t1\tbash\torphan\t/\t%9\t0\t0\t0\t0\t40\t\t1\t80\t0\t\t\n"+
 		"C\t/dev/pts/4\t$1\tattached,focused,UTF-8\n"+
 		// Control clients which take no output only watch: they're left out.
 		"C\t\t$1\tattached,control-mode,ignore-size,no-output,UTF-8\n"+
@@ -254,6 +328,12 @@ func TestParseSnapshot(t *testing.T) {
 	}
 	if aw := main.ActiveWindow(); aw.Panes != 2 || aw.Width != 120 {
 		t.Errorf("panes and width: got %d, %d", aw.Panes, aw.Width)
+	}
+	if aw := main.ActiveWindow(); aw.Bell || aw.Attention != "" || main.Bell() || main.Attention() != "" {
+		t.Errorf("bell and attention: got %v, %q", aw.Bell, aw.Attention)
+	}
+	if o := snap.Session("$2"); !o.Bell() || o.Attention() != "Claude is waiting" {
+		t.Errorf("other session's bell and attention: got %v, %q", o.Bell(), o.Attention())
 	}
 	if got := main.ActiveWindow().Title; got != "title^|^with sep" {
 		t.Errorf("title: got %q", got)
@@ -285,9 +365,9 @@ func TestParseSnapshotSharesUnchangedWindows(t *testing.T) {
 	const (
 		s1  = "S\t$1\tmain\t100\t0"
 		s2  = "S\t$2\tbusy\t200\t0"
-		w1a = "W\t$1\t@1\t0\t1\t300\tbash\tshell\t/\t%1\t0\t0\t0\t10\t40\t\t1\t80\t"
-		w1b = "W\t$1\t@2\t1\t0\t300\tvim\tedit\t/\t%2\t0\t0\t0\t10\t40\t\t1\t80\t"
-		w2  = "W\t$2\t@3\t0\t1\t400\tmake\tbuild\t/\t%%3\t0\t0\t0\t%d\t40\t\t1\t80\t"
+		w1a = "W\t$1\t@1\t0\t1\t300\tbash\tshell\t/\t%1\t0\t0\t0\t10\t40\t\t1\t80\t0\t\t"
+		w1b = "W\t$1\t@2\t1\t0\t300\tvim\tedit\t/\t%2\t0\t0\t0\t10\t40\t\t1\t80\t0\t\t"
+		w2  = "W\t$2\t@3\t0\t1\t400\tmake\tbuild\t/\t%%3\t0\t0\t0\t%d\t40\t\t1\t80\t0\t\t"
 	)
 	first := tmux.ParseSnapshotAfter(lines(s1, s2, w1a, w1b, fmt.Sprintf(w2, 10)), nil)
 	// The busy session's history grew; the other's windows are as they were.
@@ -331,8 +411,8 @@ func busySnapshotOutput(n, busy, history int, extra ...string) []byte {
 		if i < busy {
 			h = history
 		}
-		fmt.Fprintf(&b, "W\t$%d\t@%d\t0\t1\t300\tbash\tshell\t/\t%%%d\t0\t0\t0\t%d\t40\t\t1\t80\t\n", i, 2*i, 2*i, h)
-		fmt.Fprintf(&b, "W\t$%d\t@%d\t1\t0\t300\tvim\tedit\t/\t%%%d\t0\t0\t0\t5\t40\t\t1\t80\ttitle\n", i, 2*i+1, 2*i+1)
+		fmt.Fprintf(&b, "W\t$%d\t@%d\t0\t1\t300\tbash\tshell\t/\t%%%d\t0\t0\t0\t%d\t40\t\t1\t80\t0\t\t\n", i, 2*i, 2*i, h)
+		fmt.Fprintf(&b, "W\t$%d\t@%d\t1\t0\t300\tvim\tedit\t/\t%%%d\t0\t0\t0\t5\t40\t\t1\t80\t0\t\ttitle\n", i, 2*i+1, 2*i+1)
 	}
 	b.WriteString("C\t/dev/pts/1\t$0\tattached\n")
 	for _, e := range extra {

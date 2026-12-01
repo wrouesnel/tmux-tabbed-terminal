@@ -141,6 +141,39 @@ row:selected .ttt-busy-dot, row:selected .ttt-unseen-dot {
 .ttt-sidebar-toolbar {
 	padding: 2px;
 }
+/* Sessions asking for attention, in the theme's warning color. */
+.ttt-sidebar row.ttt-attention:not(:selected) {
+	background-color: alpha(@warning_color, 0.16);
+	box-shadow: inset 4px 0 @warning_color;
+}
+.ttt-sidebar row.ttt-attention .ttt-session-name {
+	font-weight: bold;
+}
+.ttt-sidebar row.ttt-attention:not(:selected) .ttt-session-subtitle {
+	color: @warning_color;
+	opacity: 1;
+}
+.ttt-sidebar row.ttt-attention-above .ttt-session-name,
+.ttt-sidebar row.ttt-attention-above .ttt-session-subtitle {
+	opacity: 0.5;
+}
+.ttt-attention-dot,
+.ttt-attention-header .ttt-host-name,
+.ttt-attention-header .ttt-host-status {
+	color: @warning_color;
+}
+.ttt-attention-chip {
+	background-color: @warning_color;
+	color: shade(@warning_color, 0.25);
+	border-radius: 9px;
+	padding: 0 2px 0 8px;
+	margin: 1px 4px;
+	font-size: smaller;
+	font-weight: bold;
+}
+.ttt-attention-title .title {
+	color: @warning_color;
+}
 .ttt-pane-header {
 	padding: 1px 4px 1px 8px;
 	background-color: @theme_bg_color;
@@ -281,6 +314,16 @@ func terminalStylesheet(fg, bg theme.Color) string {
 }
 .ttt-pane-header button {
 	color: %[4]s;
+}
+/* A pane whose session asks for attention: its header tinted, and underlined, in the
+   theme's warning color. */
+.ttt-pane.ttt-attention .ttt-pane-header {
+	background-color: mix(%[1]s, @warning_color, 0.25);
+	box-shadow: inset 0 -2px @warning_color;
+	opacity: 1;
+}
+.ttt-pane-header .ttt-attention-chip button {
+	color: shade(@warning_color, 0.25);
 }
 /* The scrollbar sits on the terminal: its trough is the terminal background, its slider
    the text color, faint until used. */

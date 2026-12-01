@@ -328,6 +328,7 @@ func newPreferences(a *App) *preferences {
 		}
 	})
 	add("Polling", p.controlMode)
+	p.addAttention(add)
 
 	hint, _ := gtk.LabelNew("Changes apply to every terminal straight away. A GNOME Terminal profile " +
 		"is followed as it's edited in GNOME Terminal.")
@@ -340,6 +341,57 @@ func newPreferences(a *App) *preferences {
 	content, _ := p.dlg.GetContentArea()
 	content.PackStart(grid, true, true, 0)
 	return p
+}
+
+// addAttention adds the choices for sessions that ask for attention.
+func (p *preferences) addAttention(add func(string, gtk.IWidget)) {
+	a := p.app
+	cfg := a.attention()
+	prefs := a.state.Attention
+	box, _ := gtk.BoxNew(gtk.ORIENTATION_VERTICAL, 0)
+	check := func(label, tooltip string, on bool, set func(*AttentionPrefs, *bool)) {
+		b, _ := gtk.CheckButtonNewWithLabel(label)
+		b.SetActive(on)
+		b.SetTooltipText(tooltip)
+		b.Connect("toggled", func() {
+			if p.loading {
+				return
+			}
+			v := b.GetActive()
+			set(&prefs, &v)
+			a.setAttentionPrefs(prefs)
+		})
+		box.PackStart(b, false, false, 0)
+	}
+	check("List them at the top", "List sessions that ask for attention under Needs attention, above every host.",
+		cfg.MoveToTop, func(p *AttentionPrefs, v *bool) { p.MoveToTop = v })
+	check("Highlight them", "Mark them in the session list, and on their panes.",
+		cfg.Highlight, func(p *AttentionPrefs, v *bool) { p.Highlight = v })
+	check("Say so in the title bar", "Say how many sessions need attention in the title bar.",
+		cfg.TitleBar, func(p *AttentionPrefs, v *bool) { p.TitleBar = v })
+	check("Count a bell as asking", "Take a bell rung in a session as asking for attention too.",
+		cfg.Bell, func(p *AttentionPrefs, v *bool) { p.Bell = v })
+	check("Notify while away", "Send a desktop notification for each new request while no window is focused.",
+		cfg.Notify, func(p *AttentionPrefs, v *bool) { p.Notify = v })
+	box.SetTooltipText("A program asks for attention by setting the tmux option @ttt-attention on its " +
+		"window, as a Claude Code hook can. See the README.")
+	add("Attention", box)
+
+	clearAt, _ := gtk.ComboBoxTextNew()
+	clearAt.Append(clearOnTyping, "When I type in the session")
+	clearAt.Append(clearOnViewing, "When I look at the session")
+	clearAt.SetActiveID(cfg.Clear)
+	clearAt.SetTooltipText("When a session's request for attention is taken back. The program can take it " +
+		"back too, and the ✕ on its pane always does.")
+	clearAt.Connect("changed", func() {
+		if p.loading {
+			return
+		}
+		v := clearAt.GetActiveID()
+		prefs.Clear = &v
+		a.setAttentionPrefs(prefs)
+	})
+	add("Clear a request", clearAt)
 }
 
 // loadCurrentColors sets the custom color buttons to the colors in use.

@@ -45,7 +45,11 @@ type Pane struct {
 	root        *gtk.Box
 	header      *gtk.Box
 	headerLabel *gtk.Label
-	headerDot   *gtk.Label
+	// attention is the header's chip saying the pane's session asks for attention, with
+	// a button which dismisses the request, and asking whether it's shown.
+	attention *gtk.Box
+	asking    bool
+	headerDot *gtk.Label
 	// moveOut moves the pane to a window of its own.
 	moveOut *gtk.Button
 	// tabs are the windows of the pane's session, under the header, shown while the
@@ -169,10 +173,28 @@ func newPane(w *Window) *Pane {
 	p.moveOut.SetFocusOnClick(false)
 	p.moveOut.SetTooltipText("Move to New Window")
 	p.moveOut.Connect("clicked", func() { glib.IdleAdd(func() { w.MovePaneToNewWindow(p) }) })
+	p.attention, _ = gtk.BoxNew(gtk.ORIENTATION_HORIZONTAL, 0)
+	addClass(p.attention, "ttt-attention-chip")
+	chipLabel, _ := gtk.LabelNew("Needs attention")
+	dismiss, _ := gtk.ButtonNewFromIconName("window-close-symbolic", gtk.ICON_SIZE_MENU)
+	dismiss.SetRelief(gtk.RELIEF_NONE)
+	dismiss.SetFocusOnClick(false)
+	dismiss.SetTooltipText("Dismiss the Request for Attention")
+	dismiss.Connect("clicked", func() {
+		if p.running {
+			w.app.dismissAttention(p.SessionKey())
+		}
+	})
+	p.attention.PackStart(chipLabel, false, false, 0)
+	p.attention.PackStart(dismiss, false, false, 0)
+	p.attention.ShowAll()
+	p.attention.SetNoShowAll(true)
+	p.attention.Hide()
 	p.header.PackStart(p.headerDot, false, false, 0)
 	p.header.PackStart(p.headerLabel, true, true, 0)
 	p.header.PackEnd(closeBtn, false, false, 0)
 	p.header.PackEnd(p.moveOut, false, false, 0)
+	p.header.PackEnd(p.attention, false, false, 0)
 	// The header is hidden until the window splits. ShowAll skips it, so show its
 	// children now.
 	p.headerLabel.Show()
@@ -243,6 +265,9 @@ func newPane(w *Window) *Pane {
 	p.term.Connect("key-press-event", func() bool {
 		p.hidePreview()
 		w.shelf.hover.hide()
+		if p.running && p.file == nil {
+			w.app.noteTyping(p.SessionKey())
+		}
 		return false
 	})
 
@@ -710,8 +735,22 @@ func (p *Pane) syncSession(snap *tmux.Snapshot) {
 	}
 }
 
-// updateHeader shows the session name and activity in the pane header.
+// showAttention marks the pane while its session asks for attention: an outline, and
+// the header, shown even when the window isn't split, says so, with a button to dismiss
+// the request.
+func (p *Pane) showAttention(asking bool) {
+	if asking == p.asking {
+		return
+	}
+	p.asking = asking
+	setClass(p.root, "ttt-attention", asking)
+	p.attention.SetVisible(asking)
+}
+
+// updateHeader shows the session name and activity in the pane header. A pane whose
+// session asks for attention shows it, split or not.
 func (p *Pane) updateHeader(name string, busy bool, showHeader bool) {
+	showHeader = showHeader || p.asking
 	p.headerLabel.SetText(name)
 	p.header.SetVisible(showHeader)
 	// An empty pane has nothing to move.

@@ -110,6 +110,8 @@ type App struct {
 	tabsBottom bool
 	// state is what the UI remembers between runs.
 	state uiState
+	// attn is what's known of the sessions asking for attention.
+	attn attentionState
 	// dragKey is the session being dragged from a session list, or "".
 	dragKey string
 	// passwordUsed are the hosts ssh logged in to with a password, which haven't yet been
@@ -819,7 +821,8 @@ func (a *App) applySnapshot(h *Host, snap *tmux.Snapshot, err error) {
 	a.updateGroups()
 	changed := !maps.Equal(groups, a.groups)
 	a.spareGroups = groups
-	if a.tracker.Changed(now) || !unchanged || changed {
+	attention := a.updateAttention(now)
+	if a.tracker.Changed(now) || !unchanged || changed || attention {
 		a.refreshAll()
 	}
 }
@@ -985,6 +988,7 @@ func (a *App) installActions() {
 	addAction(a.gtkApp.IActionMap, "new-window", func() { a.NewWindow() })
 	addAction(a.gtkApp.IActionMap, "about", func() { a.showAbout() })
 	addAction(a.gtkApp.IActionMap, "preferences", func() { a.showPreferences() })
+	addStringAction(a.gtkApp.IActionMap, "show-session", a.showSessionFromNotification)
 	addAction(a.gtkApp.IActionMap, "quit", func() {
 		for w := range a.windows {
 			w.window.Destroy()

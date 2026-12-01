@@ -19,6 +19,7 @@ type Config struct {
 	Links      LinksConfig      `yaml:"links"`
 	Shelf      ShelfConfig      `yaml:"shelf"`
 	Behaviour  BehaviourConfig  `yaml:"behaviour"`
+	Attention  AttentionConfig  `yaml:"attention"`
 	// Hosts are remote hosts whose sessions are listed, besides those added in the UI.
 	Hosts []HostConfig `yaml:"hosts"`
 }
@@ -186,6 +187,34 @@ type BehaviourConfig struct {
 	ConfirmKill bool `yaml:"confirm-kill"`
 }
 
+// AttentionConfig sets how sessions that ask for attention are shown. A program asks by
+// setting the tmux option @ttt-attention on its window, as a Claude Code hook can.
+// Preferences changes these, and those choices are remembered.
+type AttentionConfig struct {
+	// MoveToTop lists them at the top of the session list, under "Needs attention".
+	MoveToTop bool `yaml:"move-to-top"`
+	// Highlight marks them in the session list and on their panes.
+	Highlight bool `yaml:"highlight"`
+	// TitleBar says how many there are in the title bar.
+	TitleBar bool `yaml:"title-bar"`
+	// Bell takes a bell rung in a session, which tmux notes until the window is shown,
+	// as asking for attention too.
+	Bell bool `yaml:"bell"`
+	// Clear is when a request is taken back: "typing" when a key is pressed in a pane
+	// showing the session, "viewing" as soon as a focused window shows it. The program can
+	// clear it too, and the pane's ✕ always does.
+	Clear string `yaml:"clear"`
+	// Notify sends a desktop notification for each new request while no window of the
+	// application is focused.
+	Notify bool `yaml:"notify"`
+}
+
+// Values of AttentionConfig.Clear.
+const (
+	clearOnTyping  = "typing"
+	clearOnViewing = "viewing"
+)
+
 // Defaults for Config.
 const (
 	defaultPollInterval    = time.Second
@@ -234,6 +263,12 @@ func DefaultConfig() Config {
 		Behaviour: BehaviourConfig{
 			CreateSessionOnStart: true,
 			ConfirmKill:          true,
+		},
+		Attention: AttentionConfig{
+			MoveToTop: true,
+			Highlight: true,
+			TitleBar:  true,
+			Clear:     clearOnTyping,
 		},
 	}
 }

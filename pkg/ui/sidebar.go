@@ -47,7 +47,19 @@ type sessionRow struct {
 	// subtitleOf is what the subtitle shown was made from, so it's made again only when
 	// that changes.
 	subtitleOf subtitleOf
+	// marked is how the row is marked for its session's request for attention.
+	marked attentionMark
 }
+
+// attentionMark is how a session's row in its host's list shows the session's request
+// for attention: highlighted, or faded where the request is listed at the top instead.
+type attentionMark int
+
+const (
+	unmarked attentionMark = iota
+	markHighlight
+	markListedAbove
+)
 
 // subtitleOf is what a session's subtitle says.
 type subtitleOf struct {
@@ -76,6 +88,10 @@ type sidebar struct {
 	hostRows map[string]*hostRow
 	pinRows  map[string]*sessionRow
 	pinHead  *pinHeaderRow
+	// attnRows are the rows of the sessions asking for attention, at the top, under
+	// attnHead.
+	attnRows map[string]*sessionRow
+	attnHead *attentionHeaderRow
 	// rowKeys maps a row's native pointer to its entry key.
 	rowKeys map[uintptr]string
 	order   []listEntry
@@ -124,15 +140,41 @@ type listEntry struct {
 	target string
 	// pinHeader is the heading of the pinned sessions.
 	pinHeader bool
+	// attn is a session asking for attention, at the top: target is its session's key.
+	// attnHeader is their heading.
+	attn, attnHeader bool
 }
 
 // isSession reports whether an entry is a session in its host's list.
-func (e *listEntry) isSession() bool { return !e.isHost && !e.pin && !e.pinHeader }
+func (e *listEntry) isSession() bool {
+	return !e.isHost && !e.pin && !e.pinHeader && !e.attn && !e.attnHeader
+}
+
+// isHeading reports whether an entry heads a section of the list: a host, the pinned
+// sessions or the sessions asking for attention.
+func (e *listEntry) isHeading() bool { return e.isHost || e.pinHeader || e.attnHeader }
+
+// targetKey is the key of the running session an entry's row shows, or "".
+func (e *listEntry) targetKey() string {
+	switch {
+	case e.pin || e.attn:
+		return e.target
+	case e.isSession():
+		return e.key
+	}
+	return ""
+}
 
 // Keys of the pinned section's rows. They start with a byte host names can't.
 const (
 	pinHeaderKey = "\x1epinned"
 	pinKeyPrefix = "\x1epin" + keySep
+)
+
+// Keys of the attention section's rows.
+const (
+	attnHeaderKey = "\x1eattention"
+	attnKeyPrefix = "\x1eattn" + keySep
 )
 
 // pinKey returns the list key of a pin.
@@ -186,7 +228,8 @@ type hostRow struct {
 func newSidebar(w *Window) *sidebar {
 	sb := &sidebar{
 		win: w, rows: map[string]*sessionRow{}, hostRows: map[string]*hostRow{}, pinRows: map[string]*sessionRow{},
-		rowKeys: map[uintptr]string{}, others: map[string]int{},
+		attnRows: map[string]*sessionRow{},
+		rowKeys:  map[uintptr]string{}, others: map[string]int{},
 		groups: map[string]string{}, keep: map[string]bool{},
 	}
 
@@ -226,10 +269,10 @@ func newSidebar(w *Window) *sidebar {
 	sb.list.Connect("row-activated", func(_ interface{}, row *gtk.ListBoxRow) {
 		e := sb.entry(sb.rowKeys[row.Native()])
 		switch {
-		case e == nil || e.isHost:
+		case e == nil || e.isHost || e.attnHeader:
 		case e.pinHeader:
 			w.app.setPinsCollapsed(!w.app.state.PinsCollapsed)
-		case e.pin && e.target != "":
+		case (e.pin || e.attn) && e.target != "":
 			w.ShowSession(e.target)
 		case e.pin:
 			// The pinned session isn't running: start it again under its name.
@@ -245,10 +288,8 @@ func newSidebar(w *Window) *sidebar {
 	})
 	// Sessions can be dragged onto a pane to open them there or in a new split.
 	w.dragSessions(&sb.list.Widget, func() string {
-		if e := sb.entry(sb.pressKey); e != nil && e.isSession() {
-			return e.key
-		} else if e != nil && e.pin {
-			return e.target
+		if e := sb.entry(sb.pressKey); e != nil {
+			return e.targetKey()
 		}
 		return ""
 	})
@@ -370,6 +411,16 @@ func (sb *sidebar) filter(row *gtk.ListBoxRow) bool {
 		return sb.hostMatches(e.host)
 	case e.pinHeader:
 		return true
+	case e.attnHeader:
+		// Shown while any of its sessions is.
+		for i := range sb.order {
+			if sb.order[i].attn && sb.matches(sb.order[i].target) {
+				return true
+			}
+		}
+		return false
+	case e.attn:
+		return sb.matches(e.target)
 	case e.pin:
 		return sb.pinMatches(e)
 	default:
@@ -380,8 +431,8 @@ func (sb *sidebar) filter(row *gtk.ListBoxRow) bool {
 // header puts an application heading above the first visible session of each group.
 func (sb *sidebar) header(row *gtk.ListBoxRow, before *gtk.ListBoxRow) {
 	e := sb.entry(sb.rowKeys[row.Native()])
-	if e != nil && e.isHost {
-		// A line separates each host from the one above it.
+	if e != nil && e.isHeading() {
+		// A line separates each host, or section, from the one above it.
 		if before != nil && before.Object != nil {
 			sep, _ := gtk.SeparatorNew(gtk.ORIENTATION_HORIZONTAL)
 			addClass(sep, "ttt-host-separator")
@@ -650,17 +701,39 @@ func (r *sessionRow) show(now rowShown) {
 	r.shown = now
 }
 
+// indicatorOf is the indicator a session's activity shows.
+func indicatorOf(state activity.State) string {
+	switch {
+	case state.Active:
+		return indicatorBusy
+	case state.Unseen:
+		return indicatorUnseen
+	}
+	return indicatorNone
+}
+
+// mark marks the row for its session's request for attention, if it changed.
+func (r *sessionRow) mark(m attentionMark) {
+	if m == r.marked {
+		return
+	}
+	setClass(r.row, "ttt-attention", m == markHighlight)
+	setClass(r.row, "ttt-attention-above", m == markListedAbove)
+	r.marked = m
+}
+
+// updateAttention shows a session asking for attention, in the section at the top, with
+// what it asks as its subtitle.
+func (r *sessionRow) updateAttention(s *tmux.Session, state activity.State, shown bool, subtitle string) {
+	r.session, r.tooltip, r.subtitleOf = s, "", subtitleOf{}
+	r.show(rowShown{name: s.Name, subtitle: subtitle, indicator: indicatorOf(state), unseen: state.Unseen, here: shown})
+}
+
 // update shows a session's state in its row. A pinned session's subtitle starts with
 // its host, given as prefix, where there are several hosts.
 func (r *sessionRow) update(s *tmux.Session, state activity.State, shown bool, othersAttached int, prefix string) {
 	r.session, r.tooltip = s, ""
-	indicator := indicatorNone
-	switch {
-	case state.Active:
-		indicator = indicatorBusy
-	case state.Unseen:
-		indicator = indicatorUnseen
-	}
+	indicator := indicatorOf(state)
 	of := subtitleOf{set: true, active: s.ActiveWindow() != nil, label: activeLabel(s), prefix: prefix, windows: len(s.Windows), elsewhere: othersAttached > 0}
 	subtitle := r.shown.subtitle
 	if of != r.subtitleOf {
@@ -732,7 +805,9 @@ func (sb *sidebar) update(shown map[string]bool, selected string) {
 	now := time.Now()
 	ownTTYs, ownClients := app.ownTTYs(), app.ownClients()
 
-	order := sb.pinEntries(sb.spare[:0], now, shown)
+	attn := app.attention()
+	order := sb.attentionEntries(sb.spare[:0], now, shown, attn)
+	order = sb.pinEntries(order, now, shown)
 	for _, h := range app.hosts {
 		hr, ok := sb.hostRows[h.Name]
 		if !ok {
@@ -780,6 +855,16 @@ func (sb *sidebar) update(shown map[string]bool, selected string) {
 				sb.rowKeys[row.row.Native()] = key
 			}
 			row.update(s, app.tracker.State(key, now), shown[key], others[s.ID], "")
+			m := unmarked
+			if _, asking := app.attentionReason(key); asking {
+				switch {
+				case attn.MoveToTop:
+					m = markListedAbove
+				case attn.Highlight:
+					m = markHighlight
+				}
+			}
+			row.mark(m)
 		}
 		sb.entries = sessionlist.AppendOrder(sb.entries[:0], h.snapshot.Sessions, groups, app.grouped)
 		for _, e := range sb.entries {
@@ -802,13 +887,15 @@ func (sb *sidebar) update(shown map[string]bool, selected string) {
 				// The filtered host was removed: show every host again.
 				defer sb.setHostFilter("")
 			}
-			if !keep[e.key] && !e.pinHeader {
+			if !keep[e.key] && !e.pinHeader && !e.attnHeader {
 				delete(sb.rowKeys, row.Native())
 				switch {
 				case e.isHost:
 					delete(sb.hostRows, e.key)
 				case e.pin:
 					delete(sb.pinRows, e.key)
+				case e.attn:
+					delete(sb.attnRows, e.key)
 				default:
 					delete(sb.rows, e.key)
 				}
@@ -859,6 +946,10 @@ func (sb *sidebar) rowOf(e listEntry) *gtk.ListBoxRow {
 		return sb.pinHead.row
 	case e.pin:
 		return sb.pinRows[e.key].row
+	case e.attnHeader:
+		return sb.attnHead.row
+	case e.attn:
+		return sb.attnRows[e.key].row
 	default:
 		return sb.rows[e.key].row
 	}
@@ -905,6 +996,87 @@ func (sb *sidebar) pinEntries(entries []listEntry, now time.Time, shown map[stri
 		entries = append(entries, e)
 	}
 	return entries
+}
+
+// attentionEntries makes the rows of the sessions asking for attention, at the top of
+// the list, oldest first, when they're listed there, and appends their entries to
+// entries: the heading, and a row for each.
+func (sb *sidebar) attentionEntries(entries []listEntry, now time.Time, shown map[string]bool,
+	attn AttentionConfig,
+) []listEntry {
+	app := sb.win.app
+	if !attn.MoveToTop || app.attentionCount() == 0 {
+		return entries
+	}
+	if sb.attnHead == nil {
+		sb.attnHead = newAttentionHeaderRow()
+		sb.rowKeys[sb.attnHead.row.Native()] = attnHeaderKey
+	}
+	sb.attnHead.update(app.attentionCount())
+	entries = append(entries, listEntry{key: attnHeaderKey, attnHeader: true})
+	multipleHosts := len(app.hosts) > 1
+	for _, r := range app.attn.requests {
+		h, s := app.lookup(r.key)
+		if s == nil {
+			continue
+		}
+		key := attnKeyPrefix + r.key
+		row, ok := sb.attnRows[key]
+		if !ok {
+			row = newSessionRow(key)
+			sb.attnRows[key] = row
+			sb.rowKeys[row.row.Native()] = key
+		}
+		row.updateAttention(s, app.tracker.State(r.key, now), shown[r.key],
+			attentionSubtitle(h.Name, r.reason, multipleHosts))
+		// Listed apart, they're highlighted only if highlighting is on too.
+		if attn.Highlight {
+			row.mark(markHighlight)
+		} else {
+			row.mark(unmarked)
+		}
+		entries = append(entries, listEntry{key: key, host: h.Name, attn: true, target: r.key})
+	}
+	return entries
+}
+
+// attentionHeaderRow heads the sessions asking for attention.
+type attentionHeaderRow struct {
+	row   *gtk.ListBoxRow
+	count *gtk.Label
+	shown int
+}
+
+// newAttentionHeaderRow builds the heading of the sessions asking for attention.
+func newAttentionHeaderRow() *attentionHeaderRow {
+	h := &attentionHeaderRow{shown: -1}
+	h.row, _ = gtk.ListBoxRowNew()
+	h.row.SetSelectable(false)
+	h.row.SetActivatable(false)
+	addClass(h.row, "ttt-host")
+	addClass(h.row, "ttt-attention-header")
+	mark, _ := gtk.LabelNew(dot)
+	addClass(mark, "ttt-attention-dot")
+	label, _ := gtk.LabelNew("Needs attention")
+	label.SetXAlign(0)
+	addClass(label, "ttt-host-name")
+	h.count, _ = gtk.LabelNew("")
+	addClass(h.count, "ttt-host-status")
+	box, _ := gtk.BoxNew(gtk.ORIENTATION_HORIZONTAL, rowSpacing)
+	box.PackStart(mark, false, false, 0)
+	box.PackStart(label, true, true, 0)
+	box.PackStart(h.count, false, false, 0)
+	h.row.Add(box)
+	h.row.ShowAll()
+	return h
+}
+
+// update shows how many sessions ask for attention.
+func (h *attentionHeaderRow) update(n int) {
+	if n != h.shown {
+		h.count.SetText(strconv.Itoa(n))
+		h.shown = n
+	}
 }
 
 // newPinHeaderRow builds the heading of the pinned sessions.
@@ -1006,20 +1178,17 @@ func (sb *sidebar) onButtonPress(ev *gdk.EventButton) bool {
 			return sb.popup(hostMenu(e.host, e.host == LocalHost), ev)
 		}
 		return false
-	case e.pinHeader:
+	case e.pinHeader, e.attnHeader:
 		return false
 	case e.pin:
 		if ev.Button() == gdk.BUTTON_SECONDARY {
-			return sb.popup(pinMenu(e, sb.win.showsSession(e.target)), ev)
+			return sb.popup(pinMenu(e, sb.win.showsSession(e.target), sb.asking(e.target)), ev)
 		}
 		if e.target == "" {
 			return false
 		}
 	}
-	id := e.key
-	if e.pin {
-		id = e.target
-	}
+	id := e.targetKey()
 
 	switch ev.Button() {
 	case gdk.BUTTON_MIDDLE:
@@ -1027,7 +1196,7 @@ func (sb *sidebar) onButtonPress(ev *gdk.EventButton) bool {
 		return true
 	case gdk.BUTTON_SECONDARY:
 		_, pinned := sb.pinnedSessions()[id]
-		return sb.popup(sessionMenu(id, pinned, sb.win.showsSession(id)), ev)
+		return sb.popup(sessionMenu(id, pinned, sb.win.showsSession(id), sb.asking(id)), ev)
 	case gdk.BUTTON_PRIMARY:
 		if eventHasControl(ev) {
 			sb.win.OpenInSplit(id, gtk.ORIENTATION_HORIZONTAL)
@@ -1065,11 +1234,17 @@ func (sb *sidebar) pinnedSessions() map[string]bool {
 	return pinned
 }
 
+// asking reports whether a session asks for attention.
+func (sb *sidebar) asking(key string) bool {
+	_, ok := sb.win.app.attentionReason(key)
+	return ok
+}
+
 // pinMenu is the context menu of a pinned session. shown is set if the session is in one
-// of the window's panes.
-func pinMenu(e *listEntry, shown bool) *glib.MenuModel {
+// of the window's panes, and asking if it asks for attention.
+func pinMenu(e *listEntry, shown, asking bool) *glib.MenuModel {
 	if e.target != "" {
-		return sessionMenu(e.target, true, shown)
+		return sessionMenu(e.target, true, shown, asking)
 	}
 	remove := glib.MenuItemNewWithLabel("Unpin")
 	remove.SetActionAndTargetValue("win.pin-remove", glib.VariantFromString(e.key))
@@ -1079,8 +1254,9 @@ func pinMenu(e *listEntry, shown bool) *glib.MenuModel {
 }
 
 // sessionMenu is the context menu of a session row. Its actions take the session key.
-// shown is set if the session is in one of the window's panes, which Detach then leaves.
-func sessionMenu(id string, pinned, shown bool) *glib.MenuModel {
+// shown is set if the session is in one of the window's panes, which Detach then leaves,
+// and asking if it asks for attention, which can then be dismissed.
+func sessionMenu(id string, pinned, shown, asking bool) *glib.MenuModel {
 	target := glib.VariantFromString(id)
 	item := func(label, action string) *glib.MenuItem {
 		mi := glib.MenuItemNewWithLabel(label)
@@ -1107,6 +1283,11 @@ func sessionMenu(id string, pinned, shown bool) *glib.MenuModel {
 	manage.AppendItem(item("Rename…", "win.session-rename"))
 	manage.AppendItem(item("Kill Session…", "win.session-kill"))
 	menu := glib.MenuNew()
+	if asking {
+		attention := glib.MenuNew()
+		attention.AppendItem(item("Dismiss Request for Attention", "win.session-dismiss-attention"))
+		menu.AppendSectionWithoutLabel(&attention.MenuModel)
+	}
 	menu.AppendSectionWithoutLabel(&open.MenuModel)
 	menu.AppendSectionWithoutLabel(&save.MenuModel)
 	menu.AppendSectionWithoutLabel(&manage.MenuModel)

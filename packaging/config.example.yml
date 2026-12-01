@@ -119,6 +119,24 @@ behaviour:
   # Ask before killing a session.
   confirm-kill: true
 
+# Sessions that ask for attention: a program asks by setting the tmux option
+# @ttt-attention on its window (tmux set-option -w -t "$TMUX_PANE" @ttt-attention "why"),
+# as a Claude Code hook can. Preferences changes these, and remembers them.
+attention:
+  # List them at the top of the session list, under "Needs attention".
+  move-to-top: true
+  # Mark them in the session list and on their panes.
+  highlight: true
+  # Say how many there are in the title bar.
+  title-bar: true
+  # Take a bell rung in a session as asking for attention too.
+  bell: false
+  # When a request is taken back: "typing", when a key is pressed in a pane showing the
+  # session, or "viewing", as soon as a focused window shows it.
+  clear: typing
+  # Send a desktop notification for each new request while no window is focused.
+  notify: false
+
 # Remote hosts whose sessions are listed, besides those added with "Add Host" (which are
 # saved to ~/.config/tmux-tabbed-terminal/hosts.yml). Each is reached with ssh.
 hosts: []
