@@ -65,7 +65,7 @@ type layout struct {
 	panes []*Pane
 }
 
-func newLayout(first *Pane) *layout {
+func newLayout(first node) *layout {
 	area, _ := gtk.BoxNew(gtk.ORIENTATION_VERTICAL, 0)
 	area.PackStart(first.widget(), true, true, 0)
 	return &layout{area: area, root: first}

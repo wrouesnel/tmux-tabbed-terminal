@@ -238,21 +238,96 @@ func (a *App) notifyAttention() {
 	}
 }
 
-// showSessionFromNotification raises a window and shows a session in it.
+// showSessionFromNotification raises a window and shows a session in it: where it's
+// already open, if it is.
 func (a *App) showSessionFromNotification(key string) {
 	w := a.activeWindow()
 	if w == nil {
 		return
 	}
+	w.window.Present()
+	w.ShowAsking(key)
+}
+
+// ShowAsking goes to a session asking for attention: to a pane already showing it, on
+// this page, another page or in another window, which is shown and focused, or failing
+// that shows it in the active pane as ShowSession does. The window of the session that
+// asks, if it isn't the session's current one, is selected.
+func (w *Window) ShowAsking(key string) {
+	defer w.app.selectAskingWindow(key)
+	if win, pg, p := w.app.paneShowing(w, key); p != nil {
+		if win != w {
+			win.window.Present()
+		}
+		win.showPage(pg)
+		p.Focus()
+		return
+	}
+	w.ShowSession(key)
+}
+
+// showOrAsking shows a session picked from the list: as ShowAsking does while it asks
+// for attention, and otherwise as ShowSession does.
+func (w *Window) showOrAsking(key string) {
+	if _, ok := w.app.attentionReason(key); ok {
+		w.ShowAsking(key)
+		return
+	}
+	w.ShowSession(key)
+}
+
+// paneShowing returns a pane showing a session, with its window and page, or nils: the
+// first of the active pane, the window's current page, its other pages, and the
+// current pages and then the other pages of the other windows.
+func (a *App) paneShowing(from *Window, key string) (*Window, *page, *Pane) {
+	showing := func(p *Pane) bool { return p.running && !p.closed && p.file == nil && p.SessionKey() == key }
+	if p := from.sessionPane(); p != nil && showing(p) {
+		return from, from.page, p
+	}
+	windows := []*Window{from}
 	for win := range a.windows {
-		if win.showsSession(key) {
-			w = win
-			break
+		if win != from {
+			windows = append(windows, win)
 		}
 	}
-	w.window.Present()
-	if !w.showsSession(key) {
-		w.ShowSession(key)
+	for _, win := range windows {
+		pages := append([]*page{win.page}, win.pages...)
+		for _, pg := range pages {
+			for _, p := range pg.layout.Panes() {
+				if showing(p) {
+					return win, pg, p
+				}
+			}
+		}
+	}
+	return nil, nil, nil
+}
+
+// selectAskingWindow makes the window of a session which asks for attention its current
+// one, if another is.
+func (a *App) selectAskingWindow(key string) {
+	h, s := a.lookup(key)
+	if s == nil {
+		return
+	}
+	if w := s.ActiveWindow(); w != nil && w.Attention != "" {
+		return
+	}
+	for i := range s.Windows {
+		if s.Windows[i].Attention == "" {
+			continue
+		}
+		id := s.Windows[i].ID
+		runAsync(a, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, h.client.SelectWindow(ctx, id)
+		}, func(_ struct{}, err error) {
+			if err != nil {
+				a.log.Warn("Could not select the window asking for attention", zap.String("host", h.Name),
+					zap.String("session", s.Name), zap.Error(err))
+			}
+			h.requestPoll()
+		})
+		return
 	}
 }
 

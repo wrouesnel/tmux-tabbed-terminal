@@ -8,6 +8,8 @@ import (
 	"github.com/gotk3/gotk3/gdk"
 	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
+
+	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/gtkx"
 )
 
 // page is one of a window's pages: an arrangement of split panes of its own, any of
@@ -92,6 +94,16 @@ func (w *Window) newPageTab(pg *page) *pageTab {
 	t.attention.SetNoShowAll(true)
 	t.attention.Hide()
 	t.button.Connect("clicked", func() { w.showPage(pg) })
+	// Tabs are dragged along the strip to reorder the pages.
+	t.button.DragSourceSet(gdk.BUTTON1_MASK, pageDragTargets(), gdk.ACTION_MOVE)
+	t.button.Connect("drag-begin", func(_ interface{}, ctx interface{}) {
+		w.dragPage = pg
+		gtkx.DragSetIconName(ctx, "view-paged-symbolic")
+	})
+	t.button.Connect("drag-end", func() {
+		w.dragPage = nil
+		w.showPageDrop(-1)
+	})
 	t.button.Connect("button-press-event", func(_ interface{}, ev *gdk.Event) bool {
 		b := gdk.EventButtonNewFromEvent(ev)
 		switch {
@@ -128,6 +140,88 @@ func (t *pageTab) update(name string, sessions, asking int, current bool) {
 	t.shown.set, t.shown.name, t.shown.sessions, t.shown.asking, t.shown.current = true, name, sessions, asking, current
 }
 
+// pageDragTarget is the drag type of a page tab dragged along the strip. Drops come only
+// from the same window, which knows the page, so no data is transferred.
+const pageDragTarget = "application/x-tmux-tabbed-terminal-page"
+
+func pageDragTargets() []gtk.TargetEntry {
+	te, err := gtk.TargetEntryNew(pageDragTarget, gtk.TARGET_SAME_APP, 0)
+	if err != nil {
+		return nil
+	}
+	return []gtk.TargetEntry{*te}
+}
+
+// takePageDrops has the strip take page tabs dropped anywhere on it, at the gap nearest
+// the pointer, marked while one is dragged over it.
+func (w *Window) takePageDrops() {
+	tabs := w.strip.root
+	tabs.DragDestSet(0, pageDragTargets(), gdk.ACTION_MOVE)
+	tabs.Connect("drag-motion", func(_ interface{}, ctx interface{}, x, _ int, time uint) bool {
+		if w.dragPage == nil {
+			gtkx.DragStatus(ctx, 0, time)
+			return false
+		}
+		w.showPageDrop(w.pageGapAt(x))
+		gtkx.DragStatus(ctx, gdk.ACTION_MOVE, time)
+		return true
+	})
+	tabs.Connect("drag-leave", func() { w.showPageDrop(-1) })
+	tabs.Connect("drag-drop", func(_ interface{}, ctx interface{}, x, _ int, time uint) bool {
+		pg, gap := w.dragPage, w.pageGapAt(x)
+		gtkx.DragFinish(ctx, pg != nil, time)
+		w.showPageDrop(-1)
+		if pg != nil {
+			glib.IdleAdd(func() { w.movePage(pg, gap) })
+		}
+		return true
+	})
+}
+
+// pageGapAt returns the gap between page tabs nearest x in the strip: 0 before the
+// first, len(pages) after the last.
+func (w *Window) pageGapAt(x int) int {
+	for i, pg := range w.pages {
+		left, _, err := pg.tab.button.TranslateCoordinates(w.strip.root, 0, 0)
+		if err == nil && x < left+pg.tab.button.GetAllocatedWidth()/2 {
+			return i
+		}
+	}
+	return len(w.pages)
+}
+
+// showPageDrop marks the gap a dragged page tab would drop in, or none for -1, with a
+// line on the side of the tab next to it.
+func (w *Window) showPageDrop(gap int) {
+	for i, pg := range w.pages {
+		setClass(pg.tab.button, "ttt-drop-before", gap == i)
+		setClass(pg.tab.button, "ttt-drop-after", gap == len(w.pages) && i == len(w.pages)-1)
+	}
+}
+
+// movePage moves a page to a gap between the tabs, as a dragged tab is dropped.
+func (w *Window) movePage(pg *page, gap int) {
+	from := slices.Index(w.pages, pg)
+	to, moved := movedTo(from, gap)
+	if !moved {
+		return
+	}
+	w.recordLayout()
+	w.pages = slices.Insert(slices.Delete(w.pages, from, from+1), to, pg)
+	w.strip.tabs.ReorderChild(pg.tab.button, to)
+	w.refresh()
+}
+
+// movedTo returns the index an item at from ends up at when dropped in a gap, 0 before
+// the first item, and whether that moves it.
+func movedTo(from, gap int) (int, bool) {
+	to := gap
+	if from < gap {
+		to--
+	}
+	return to, from >= 0 && to != from
+}
+
 // popupPageMenu shows a page tab's menu.
 func (w *Window) popupPageMenu(pg *page, ev *gdk.EventButton) {
 	target := glib.VariantFromString(strconv.Itoa(pg.id))
@@ -154,14 +248,15 @@ func (w *Window) popupPageMenu(pg *page, ev *gdk.EventButton) {
 	popover.Popup()
 }
 
-// addPage adds a page with a pane to the window, at an index of its pages, and returns
-// it. It isn't shown until showPage.
-func (w *Window) addPage(name string, first *Pane, at int) *page {
+// addPage adds a page with a pane, or a tree of them, to the window, at an index of its
+// pages, and returns it. It isn't shown until showPage.
+func (w *Window) addPage(name string, first node, at int) *page {
 	w.nextPageID++
 	if name == "" {
 		name = "Page " + strconv.Itoa(len(w.pages)+1)
 	}
-	pg := &page{id: w.nextPageID, name: name, layout: newLayout(first), active: first, terminal: first}
+	pg := &page{id: w.nextPageID, name: name, layout: newLayout(first), active: first.firstLeaf()}
+	pg.terminal = pg.active
 	pg.layout.area.ShowAll()
 	w.pageStack.AddNamed(pg.layout.area, strconv.Itoa(pg.id))
 	pg.tab = w.newPageTab(pg)
@@ -174,6 +269,7 @@ func (w *Window) addPage(name string, first *Pane, at int) *page {
 
 // NewPage adds an empty page after the current one and shows it.
 func (w *Window) NewPage() {
+	w.recordLayout()
 	first := newPane(w)
 	first.showEmpty("Empty page", "Choose a session from the list, or start a new one.", false)
 	w.showPage(w.addPage("", first, slices.Index(w.pages, w.page)+1))
@@ -231,7 +327,8 @@ func (w *Window) pageOf(p *Pane) *page {
 
 // renamePage asks for a new name for a page.
 func (w *Window) renamePage(pg *page) {
-	if name, ok := w.askName("Rename Page", pg.name); ok {
+	if name, ok := w.askName("Rename Page", pg.name); ok && name != pg.name {
+		w.recordLayout()
 		pg.name = name
 		w.refresh()
 	}

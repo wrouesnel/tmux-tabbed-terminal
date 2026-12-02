@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
@@ -227,18 +229,54 @@ func (a *App) showWanted(h *Host) {
 	}
 }
 
+// windowsSaveInterval is how often, in seconds, the open windows are saved if they
+// changed, so a crash or a kill loses little.
+const windowsSaveInterval = 5
+
 // saveWindows remembers the open windows, with their pages, to open again at the next
 // start.
 func (a *App) saveWindows() {
 	if !a.cfg.Behaviour.RestoreWindows {
 		return
 	}
+	windows, saved := a.describeWindows()
+	a.state.Windows, a.savedWindows = windows, saved
+	a.saveState()
+}
+
+// describeWindows describes the open windows to open again, and returns them with a
+// form of them that compares equal for the same windows in any order.
+func (a *App) describeWindows() ([]restoredWindow, string) {
 	windows := []restoredWindow{}
 	for w := range a.windows {
 		if r, ok := w.describe(); ok {
 			windows = append(windows, r)
 		}
 	}
-	a.state.Windows = windows
-	a.saveState()
+	keys := make([]string, 0, len(windows))
+	for _, r := range windows {
+		data, _ := json.Marshal(r)
+		keys = append(keys, string(data))
+	}
+	slices.Sort(keys)
+	data, _ := json.Marshal(keys)
+	return windows, string(data)
+}
+
+// keepWindowsSaved saves the open windows every few seconds while they've changed, as
+// well as when the application closes.
+func (a *App) keepWindowsSaved() {
+	if a.keepingWindows {
+		return
+	}
+	a.keepingWindows = true
+	glib.TimeoutSecondsAdd(windowsSaveInterval, func() bool {
+		if a.cfg.Behaviour.RestoreWindows && len(a.windows) > 0 && !a.quitting && !a.restarting {
+			if windows, saved := a.describeWindows(); saved != a.savedWindows {
+				a.state.Windows, a.savedWindows = windows, saved
+				a.saveState()
+			}
+		}
+		return true
+	})
 }

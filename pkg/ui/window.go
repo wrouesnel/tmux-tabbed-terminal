@@ -100,6 +100,10 @@ type Window struct {
 	// hooksOffered is refresh's scratch space: the hosts a pane offers Claude Code's hooks
 	// for, so only one pane of the window does.
 	hooksOffered map[string]bool
+	// undo holds the window's layouts before its last changes, the last last, and
+	// dragPage the page whose tab is being dragged.
+	undo     []layoutSnapshot
+	dragPage *page
 }
 
 func newWindow(app *App) *Window {
@@ -142,6 +146,8 @@ func newWindow(app *App) *Window {
 	w.window.Add(w.outer)
 
 	w.installActions()
+	w.syncUndoAction()
+	w.takePageDrops()
 	w.window.ShowAll()
 	// The shelf shows as chosen once a session is shown: hidden till then, unless always.
 	w.setShelfVisible(app.shelfShow() == shelfShowAlways)
@@ -230,14 +236,15 @@ func (w *Window) installActions() {
 	add("new-session", func() { w.PromptNewSession(w.activePane, nil) })
 	add("split-right", func() { w.SplitActive(gtk.ORIENTATION_HORIZONTAL) })
 	add("split-down", func() { w.SplitActive(gtk.ORIENTATION_VERTICAL) })
-	add("close-pane", func() { w.ClosePane(w.activePane) })
+	add("close-pane", func() { w.closePaneAsked(w.activePane) })
+	add("undo-layout", w.UndoLayout)
 	add("new-page", w.NewPage)
 	add("next-page", func() { w.cyclePage(1) })
 	add("prev-page", func() { w.cyclePage(-1) })
 	add("rename-page", func() { w.renamePage(w.page) })
-	add("close-page", func() { w.closePage(w.page) })
+	add("close-page", func() { w.closePageAsked(w.page) })
 	addStr("page-rename", func(id string) { w.renamePage(w.pageByID(id)) })
-	addStr("page-close", func(id string) { w.closePage(w.pageByID(id)) })
+	addStr("page-close", func(id string) { w.closePageAsked(w.pageByID(id)) })
 	add("copy", func() { w.activePane.copySelection() })
 	add("paste", func() { w.activePane.term.PasteClipboard() })
 	add("open-link", func() { w.openLinkFile(w.contextLink) })
@@ -559,6 +566,7 @@ func (w *Window) previewFile(host, name string) {
 }
 
 func (w *Window) split(orientation gtk.Orientation) *Pane {
+	w.recordLayout()
 	p := newPane(w)
 	w.layout.Split(w.activePane, p, orientation, false)
 	w.refresh()
@@ -574,6 +582,7 @@ func (w *Window) dropSession(target *Pane, key string, zone dropZone) {
 		return
 	}
 	orientation, before := zone.split()
+	w.recordLayout()
 	p := newPane(w)
 	w.layout.Split(target, p, orientation, before)
 	p.Show(key)
@@ -613,6 +622,23 @@ func (w *Window) placeSidebar() {
 		w.outer.Pack2(w.inner, true, false)
 		w.outer.SetPosition(width)
 	}
+}
+
+// closePaneAsked closes a pane, as asked from its button, menu or shortcut, so it can be
+// undone.
+func (w *Window) closePaneAsked(p *Pane) {
+	if len(w.pages) > 1 || len(w.panes()) > 1 {
+		w.recordLayout()
+	}
+	w.ClosePane(p)
+}
+
+// closePageAsked closes a page, as asked from its menu or shortcut, so it can be undone.
+func (w *Window) closePageAsked(pg *page) {
+	if pg != nil && len(w.pages) > 1 {
+		w.recordLayout()
+	}
+	w.closePage(pg)
 }
 
 // ClosePane closes a pane. Its session keeps running. Closing the last pane closes the

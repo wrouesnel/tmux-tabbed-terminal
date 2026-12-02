@@ -159,7 +159,10 @@ or split the window to watch several sessions side by side.
   when it wants permission or an answer. The session is listed under **Needs attention**
   at the top of the list, in the theme's warning color, with what it asks; the title bar
   says how many sessions need attention, and the session's pane header says so too, with
-  a ✕ to dismiss it. Typing in the session takes the request back. See
+  a ✕ to dismiss it. Clicking a session that needs attention goes to where it's already
+  open, in another pane, on another page or in another window, rather than opening it in
+  the focused pane, and selects the tmux window that asked. Typing in the session takes
+  the request back. See
   [Sessions that need attention](#sessions-that-need-attention).
 * **Splits.** Split a pane right or down, then pick a session for the new pane from
   the list. Or drag a session from the list onto a pane, as in VS Code: drop it near an
@@ -174,16 +177,22 @@ or split the window to watch several sessions side by side.
   New Page (Ctrl+Shift+P) adds one; a strip of page tabs then shows above the panes, each
   with how many sessions it shows, and an orange count of those that need
   [attention](#sessions-that-need-attention). Click a tab, or press Ctrl+Alt+PgUp and
-  Ctrl+Alt+PgDn, to switch pages; double-click or right-click one to rename it, and
-  right-click it to close it, which leaves its sessions running. A session can be on
+  Ctrl+Alt+PgDn, to switch pages; drag one along the strip to reorder the pages;
+  double-click or right-click one to rename it, and right-click it to close it, which
+  leaves its sessions running. A session can be on
   several pages. Clicking a session in the list that's on another page, and not this
   one, goes to that page; the blue edge in the list marks the sessions on the page shown.
   Closing a page's last pane closes the page.
+* **Undo.** Undo Layout Change (Ctrl+Shift+Z) puts back a window's layout as it was
+  before its last change: a split, a closed pane or page, a new page, a rename, or pages
+  reordered, with the dividers where they were. Panes still open are put back as they
+  are; closed ones open their sessions again.
 * **Windows come back.** The windows open when the application closes open again at the
   next start, with their pages and splits, on the same sessions, found by host and name,
   so even after tmux itself restarted. A pane waits for its host to connect; one whose
-  session is no longer running says so. Turn it off with `behaviour.restore-windows:
-  false`.
+  session is no longer running says so. They're saved within a few seconds of a change
+  as well as on closing, so a crash loses little. Turn it off with
+  `behaviour.restore-windows: false`.
 * **Scrolling.** The mouse wheel scrolls tmux's history, speeding up the faster the wheel
   spins. A scrollbar beside each terminal shows where you are in tmux's history (not
   the terminal's, which tmux redraws in place) and scrolls it when dragged. Both work
@@ -304,6 +313,9 @@ also in the main menu.
 | Ctrl+Shift+O | Split down |
 | Ctrl+Tab / Ctrl+Shift+Tab | Focus the next / previous pane |
 | Ctrl+Shift+W | Close pane (the session keeps running) |
+| Ctrl+Shift+P | New page |
+| Ctrl+Alt+Page Down / Ctrl+Alt+Page Up | Next / previous page |
+| Ctrl+Shift+Z | Undo the last change to the window's layout |
 | Ctrl+Shift+R | Rename the focused pane's session |
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy / paste |
 | Ctrl+plus / Ctrl+minus / Ctrl+0 | Zoom in / out / reset |

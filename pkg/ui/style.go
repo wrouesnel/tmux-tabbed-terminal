@@ -176,6 +176,19 @@ row:selected .ttt-busy-dot, row:selected .ttt-unseen-dot {
 .ttt-page-strip {
 	border-bottom: 1px solid @borders;
 }
+/* Where a page tab dragged along the strip will drop. */
+.ttt-nav button.ttt-page-tab.ttt-drop-before {
+	box-shadow: inset 3px 0 @theme_selected_bg_color;
+}
+.ttt-nav button.ttt-page-tab.ttt-drop-after {
+	box-shadow: inset -3px 0 @theme_selected_bg_color;
+}
+.ttt-nav button.ttt-page-tab.ttt-selected.ttt-drop-before {
+	box-shadow: inset 3px 0 @theme_selected_bg_color, inset 0 -2px @theme_selected_bg_color;
+}
+.ttt-nav button.ttt-page-tab.ttt-selected.ttt-drop-after {
+	box-shadow: inset -3px 0 @theme_selected_bg_color, inset 0 -2px @theme_selected_bg_color;
+}
 .ttt-page-count {
 	font-size: smaller;
 	opacity: 0.6;

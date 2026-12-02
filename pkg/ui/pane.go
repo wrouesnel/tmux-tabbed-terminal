@@ -173,7 +173,7 @@ func newPane(w *Window) *Pane {
 	closeBtn.SetRelief(gtk.RELIEF_NONE)
 	closeBtn.SetFocusOnClick(false)
 	closeBtn.SetTooltipText("Close Pane")
-	closeBtn.Connect("clicked", func() { w.ClosePane(p) })
+	closeBtn.Connect("clicked", func() { w.closePaneAsked(p) })
 	p.moveOut, _ = gtk.ButtonNewFromIconName("window-new-symbolic", gtk.ICON_SIZE_MENU)
 	p.moveOut.SetRelief(gtk.RELIEF_NONE)
 	p.moveOut.SetFocusOnClick(false)

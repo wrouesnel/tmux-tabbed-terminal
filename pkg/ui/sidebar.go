@@ -277,15 +277,17 @@ func newSidebar(w *Window) *sidebar {
 		case e == nil || e.isHost || e.attnHeader:
 		case e.pinHeader:
 			w.app.setPinsCollapsed(!w.app.state.PinsCollapsed)
-		case (e.pin || e.attn) && e.target != "":
-			w.ShowSession(e.target)
+		case e.attn && e.target != "":
+			w.ShowAsking(e.target)
+		case e.pin && e.target != "":
+			w.showOrAsking(e.target)
 		case e.pin:
 			// The pinned session isn't running: start it again under its name.
 			if pin, ok := parsePinKey(e.key); ok && w.app.host(pin.Host) != nil {
 				w.NewNamedSession(w.activePane, pin.Host, pin.Name)
 			}
 		default:
-			w.ShowSession(e.key)
+			w.showOrAsking(e.key)
 		}
 	})
 	sb.list.Connect("button-press-event", func(_ interface{}, ev *gdk.Event) bool {

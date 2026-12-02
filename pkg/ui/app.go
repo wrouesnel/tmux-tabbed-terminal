@@ -144,6 +144,10 @@ type App struct {
 	// reloadPending is set while an appearance reload is queued.
 	reloadPending bool
 	windows       map[*Window]struct{}
+	// savedWindows is the windows as last saved, from describeWindows, and keepingWindows
+	// whether they're saved as they change.
+	savedWindows   string
+	keepingWindows bool
 
 	// install notices a new version installed over this one, and updateVersion is its
 	// version once it has been read.
@@ -222,6 +226,7 @@ func Run(ctx context.Context, cfg Config, opts Options) error {
 		if !app.restoreWindows() {
 			app.NewWindow()
 		}
+		app.keepWindowsSaved()
 		app.checkInstall()
 	})
 	gtkApp.Connect("shutdown", func() {
