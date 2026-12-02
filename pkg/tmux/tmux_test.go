@@ -987,3 +987,11 @@ func TestProgramName(t *testing.T) {
 		}
 	}
 }
+
+func TestHasPaneOptions(t *testing.T) {
+	for v, want := range map[string]bool{"2.7": false, "1.8": false, "3.0": true, "3.5a": true, "next-3.6": true, "": true} {
+		if got := tmux.HasPaneOptions(v); got != want {
+			t.Errorf("%q: got %v", v, got)
+		}
+	}
+}

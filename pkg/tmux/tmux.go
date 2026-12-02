@@ -204,6 +204,17 @@ func SupportsHyperlinks(version string) bool {
 	return major > 3 || (major == 3 && minor >= 4) //nolint:mnd // tmux 3.4
 }
 
+// HasPaneOptions reports whether a tmux version, as ServerVersion returns it, has pane
+// options, as tmux 3.0 and later do. Unreleased and unrecognised versions, such as
+// next-3.6, are taken to.
+func HasPaneOptions(version string) bool {
+	var major int
+	if _, err := fmt.Sscanf(strings.TrimSpace(version), "%d.", &major); err != nil {
+		return true
+	}
+	return major >= 3 //nolint:mnd // tmux 3.0
+}
+
 // Remote reports whether the server is on another host.
 func (c *Client) Remote() bool {
 	return c.SSH != nil
@@ -1217,6 +1228,9 @@ const AttentionOption = "@ttt-attention"
 // come last.
 func (c *Client) ClearAttention(ctx context.Context, s *Session) error {
 	args := []string{"set-option", "-q", "-u", "-t", s.ID, AttentionOption}
+	// tmux before 3.0 has no pane options, and would refuse the whole command over one.
+	v, _ := c.ServerVersion(ctx)
+	paneOptions := HasPaneOptions(v)
 	panes := []string{}
 	for i := range s.Windows {
 		w := &s.Windows[i]
@@ -1224,7 +1238,7 @@ func (c *Client) ClearAttention(ctx context.Context, s *Session) error {
 			continue
 		}
 		args = append(args, ";", "set-option", "-q", "-w", "-u", "-t", w.ID, AttentionOption)
-		if w.PaneID != "" {
+		if w.PaneID != "" && paneOptions {
 			panes = append(panes, ";", "set-option", "-q", "-p", "-u", "-t", w.PaneID, AttentionOption)
 		}
 	}
