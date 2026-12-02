@@ -139,6 +139,9 @@ attention:
   clear: typing
   # Send a desktop notification for each new request while no window is focused.
   notify: false
+  # Offer to add Claude Code's hooks to ~/.claude/settings.json on a host Claude is seen
+  # running on, and in each host's menu. Off, they're never offered or shown.
+  claude-hooks: true
 
 # Remote hosts whose sessions are listed, besides those added with "Add Host" (which are
 # saved to ~/.config/tmux-tabbed-terminal/hosts.yml). Each is reached with ssh.

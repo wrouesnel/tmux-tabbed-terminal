@@ -50,6 +50,8 @@ type uiState struct {
 	// KeySetupDeclined are the hosts the user would rather log in to with a password
 	// than be offered an ssh key for again.
 	KeySetupDeclined []string `yaml:"key-setup-declined,omitempty"`
+	// ClaudeHooksDeclined are the hosts not to offer Claude Code's hooks for again.
+	ClaudeHooksDeclined []string `yaml:"claude-hooks-declined,omitempty"`
 }
 
 // AttentionPrefs are the choices made in Preferences for sessions that ask for
@@ -61,6 +63,8 @@ type AttentionPrefs struct {
 	Bell      *bool   `yaml:"bell,omitempty"`
 	Clear     *string `yaml:"clear,omitempty"`
 	Notify    *bool   `yaml:"notify,omitempty"`
+	// ClaudeHooks is AttentionConfig.ClaudeHooks.
+	ClaudeHooks *bool `yaml:"claude-hooks,omitempty"`
 }
 
 // over returns cfg with the choices made applied.
@@ -75,6 +79,7 @@ func (p AttentionPrefs) over(cfg AttentionConfig) AttentionConfig {
 	set(&cfg.TitleBar, p.TitleBar)
 	set(&cfg.Bell, p.Bell)
 	set(&cfg.Notify, p.Notify)
+	set(&cfg.ClaudeHooks, p.ClaudeHooks)
 	if p.Clear != nil {
 		cfg.Clear = *p.Clear
 	}

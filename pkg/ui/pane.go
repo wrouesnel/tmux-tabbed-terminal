@@ -49,6 +49,10 @@ type Pane struct {
 	// a button which dismisses the request, and asking whether it's shown.
 	attention *gtk.Box
 	asking    bool
+	// hooksBar offers to set up Claude Code's hooks on hooksHost, while it's shown.
+	hooksBar   *gtk.InfoBar
+	hooksHost  string
+	hooksLabel *gtk.Label
 	// want is the session a restored pane is to show once its host's sessions are known.
 	want      wantedSession
 	headerDot *gtk.Label
@@ -374,7 +378,9 @@ func newPane(w *Window) *Pane {
 	addClass(p.tabs.root, "ttt-pane-tabbar")
 	// A tab acts on this pane's session, so the pane takes the focus too.
 	p.tabs.onClick = p.Focus
+	p.hooksBar = newHooksBar(p)
 	p.root.PackStart(headerEvents, false, false, 0)
+	p.root.PackStart(p.hooksBar, false, false, 0)
 	p.root.PackStart(p.tabs.root, false, false, 0)
 	p.root.PackStart(body, true, true, 0)
 	p.root.ShowAll()

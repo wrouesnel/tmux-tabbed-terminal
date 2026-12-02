@@ -368,6 +368,15 @@ when you send one:
 }
 ```
 
+The application can add these for you. When it sees Claude Code running on a host
+without them, the pane offers to set them up, once, and **Claude Code Hooks…** in the
+host's menu adds or removes them at any time. It adds only its own hooks, keeps the
+rest of the file as it was, and saves the old one as `settings.json.ttt-backup`. Hooks it
+adds also work on a host reached through another, which has no agent of its own: there
+they set the option with tmux directly, with a fixed message. Turn **Offer Claude Code's
+hooks** off under Attention in Preferences to never be offered them, nor see the menu
+item.
+
 That path is the attention command on every host: on a remote host, the agent the
 application installed there, and on this one, the application itself, put there when it
 starts. The same hooks work on all of them. Outside tmux the command does nothing. It
@@ -392,6 +401,8 @@ file's `attention:` section:
   the window is shown. Off by default, since shells ring it for small things.
 * **Notify while away**: a desktop notification for each new request while no window of
   the application is focused. Clicking it shows the session.
+* **Offer Claude Code's hooks**: on a host Claude is seen running on, and in each
+  host's menu, as above. On by default; the hooks are only added when you say so.
 * **Clear a request**: when you type in the session (the default), or as soon as a focused
   window shows it. Either way the option is unset in tmux, so every client of the session
   sees it go, and the program can take it back itself. Dismiss Request for Attention in

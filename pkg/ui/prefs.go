@@ -373,6 +373,9 @@ func (p *preferences) addAttention(add func(string, gtk.IWidget)) {
 		cfg.Bell, func(p *AttentionPrefs, v *bool) { p.Bell = v })
 	check("Notify while away", "Send a desktop notification for each new request while no window is focused.",
 		cfg.Notify, func(p *AttentionPrefs, v *bool) { p.Notify = v })
+	check("Offer Claude Code's hooks", "Offer to set up Claude Code's hooks on a host it's seen running on, "+
+		"and in each host's menu. Off, they're never offered.",
+		cfg.ClaudeHooks, func(p *AttentionPrefs, v *bool) { p.ClaudeHooks = v })
 	box.SetTooltipText("A program asks for attention by setting the tmux option @ttt-attention on its " +
 		"window, as a Claude Code hook can. See the README.")
 	add("Attention", box)

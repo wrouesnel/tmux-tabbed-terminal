@@ -123,6 +123,8 @@ type App struct {
 	// passwordUsed are the hosts ssh logged in to with a password, which haven't yet been
 	// offered a key instead.
 	passwordUsed map[string]bool
+	// claudeHooks is what's known of each host's Claude Code hooks, by host name.
+	claudeHooks map[string]*hostHooks
 	// addHostDraft is what Add Host was last given, if it couldn't add the host, so the
 	// dialog offers it again.
 	addHostDraft *addHostDraft
@@ -186,6 +188,7 @@ func Run(ctx context.Context, cfg Config, opts Options) error {
 		grouper:      sessionlist.NewGrouper(cfg.Sidebar.GroupHold),
 		groups:       map[string]string{},
 		passwordUsed: map[string]bool{},
+		claudeHooks:  map[string]*hostHooks{},
 		grouped:      cfg.Sidebar.GroupByApplication,
 		pollCtx:      pollCtx,
 		windows:      map[*Window]struct{}{},
@@ -791,6 +794,7 @@ func (a *App) applySnapshot(h *Host, snap *tmux.Snapshot, err error) {
 	a.offerHostKeyFixOnce(h)
 	if err == nil {
 		a.offerKeySetupOnce(h)
+		a.noticeClaude(h, snap)
 	}
 	if err != nil {
 		// The sessions can't be reached, so don't offer them.

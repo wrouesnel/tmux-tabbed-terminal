@@ -210,6 +210,9 @@ type AttentionConfig struct {
 	// Notify sends a desktop notification for each new request while no window of the
 	// application is focused.
 	Notify bool `yaml:"notify"`
+	// ClaudeHooks offers to set up Claude Code's hooks, on a host Claude is seen running
+	// on and in each host's menu. Off, they're never offered or shown.
+	ClaudeHooks bool `yaml:"claude-hooks"`
 }
 
 // Values of AttentionConfig.Clear.
@@ -273,6 +276,8 @@ func DefaultConfig() Config {
 			Highlight: true,
 			TitleBar:  true,
 			Clear:     clearOnTyping,
+			// Offered, and set up only when the user agrees.
+			ClaudeHooks: true,
 		},
 	}
 }

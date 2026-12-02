@@ -214,6 +214,11 @@ type hostRow struct {
 	icon   *gtk.Image
 	// filter shows only this host's sessions while it's active.
 	filter *gtk.ToggleButton
+	// menu is the host's menu button, and menuHooks whether its menu offers Claude Code's
+	// hooks, once menuSet says it has one.
+	menu               *gtk.MenuButton
+	menuSet, menuHooks bool
+	local              bool
 	// shown is what it last showed: its status, tooltip and whether it's in error, and
 	// the session count the tooltip was made for, so that it's made only when that
 	// changes, not on every poll, keeping allocations down on long runs.
@@ -487,7 +492,7 @@ func (sb *sidebar) FocusSearch() {
 }
 
 func newHostRow(name string, local bool, newSession func(string)) *hostRow {
-	r := &hostRow{name: name}
+	r := &hostRow{name: name, local: local}
 	r.row, _ = gtk.ListBoxRowNew()
 	r.row.SetSelectable(false)
 	r.row.SetActivatable(false)
@@ -523,7 +528,7 @@ func newHostRow(name string, local bool, newSession func(string)) *hostRow {
 	menuBtn.SetImage(menuIcon)
 	menuBtn.SetRelief(gtk.RELIEF_NONE)
 	menuBtn.SetTooltipText("Host Menu")
-	menuBtn.SetMenuModel(hostMenu(name, local))
+	r.menu = menuBtn
 
 	box, _ := gtk.BoxNew(gtk.ORIENTATION_HORIZONTAL, rowSpacing)
 	box.PackStart(r.icon, false, false, 0)
@@ -546,6 +551,15 @@ func newHostRow(name string, local bool, newSession func(string)) *hostRow {
 	r.row.Add(box)
 	r.row.ShowAll()
 	return r
+}
+
+// setMenu gives the host's menu button its menu, with Claude Code's hooks or without.
+func (r *hostRow) setMenu(hooks bool) {
+	if r.menuSet && r.menuHooks == hooks {
+		return
+	}
+	r.menu.SetMenuModel(hostMenu(r.name, r.local, hooks))
+	r.menuSet, r.menuHooks = true, hooks
 }
 
 // update shows a host's connection state.
@@ -582,7 +596,7 @@ func (r *hostRow) update(h *Host) {
 }
 
 // hostMenu is the menu of a host row. Its actions take the host name.
-func hostMenu(name string, local bool) *glib.MenuModel {
+func hostMenu(name string, local, hooks bool) *glib.MenuModel {
 	target := glib.VariantFromString(name)
 	newSession := glib.MenuItemNewWithLabel("New Session")
 	newSession.SetActionAndTargetValue("win.host-new-session", target)
@@ -595,6 +609,11 @@ func hostMenu(name string, local bool) *glib.MenuModel {
 	addVia := glib.MenuItemNewWithLabel(viaLabel)
 	addVia.SetActionAndTargetValue("win.host-add-via", target)
 	menu.AppendItem(addVia)
+	if hooks {
+		item := glib.MenuItemNewWithLabel("Claude Code Hooks…")
+		item.SetActionAndTargetValue("win.host-claude-hooks", target)
+		menu.AppendItem(item)
+	}
 	if !local {
 		key := glib.MenuItemNewWithLabel("Set Up SSH Key…")
 		key.SetActionAndTargetValue("win.host-setup-key", target)
@@ -827,6 +846,7 @@ func (sb *sidebar) update(shown map[string]bool, selected string) {
 			sb.rowKeys[hr.row.Native()] = h.Name
 		}
 		hr.update(h)
+		hr.setMenu(sb.win.app.attention().ClaudeHooks)
 		order = append(order, listEntry{key: h.Name, host: h.Name, isHost: true})
 
 		// Clients attached from elsewhere: by tty locally, by count remotely, where the
@@ -1175,7 +1195,7 @@ func (sb *sidebar) onButtonPress(ev *gdk.EventButton) bool {
 	switch {
 	case e.isHost:
 		if ev.Button() == gdk.BUTTON_SECONDARY {
-			return sb.popup(hostMenu(e.host, e.host == LocalHost), ev)
+			return sb.popup(hostMenu(e.host, e.host == LocalHost, sb.win.app.attention().ClaudeHooks), ev)
 		}
 		return false
 	case e.pinHeader, e.attnHeader:

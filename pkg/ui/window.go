@@ -97,6 +97,9 @@ type Window struct {
 	// everyPane is allPanes' result, and pageSessions updatePageTabs' scratch space.
 	everyPane    []*Pane
 	pageSessions map[string]bool
+	// hooksOffered is refresh's scratch space: the hosts a pane offers Claude Code's hooks
+	// for, so only one pane of the window does.
+	hooksOffered map[string]bool
 }
 
 func newWindow(app *App) *Window {
@@ -300,6 +303,7 @@ func (w *Window) installActions() {
 	addStr("host-remove", w.confirmRemoveHost)
 	addStr("host-key", w.checkHostKey)
 	addStr("host-setup-key", w.setUpHostKey)
+	addStr("host-claude-hooks", w.claudeHooksDialog)
 	addStr("host-add-via", w.AddHostDialog)
 
 	add("find-session", func() {
@@ -962,6 +966,7 @@ func (w *Window) refresh() {
 
 	now := timeNow()
 	highlight := w.app.attention().Highlight
+	offered := reuse(&w.hooksOffered)
 	for _, p := range panes {
 		name := "Empty"
 		busy, asking := false, false
@@ -974,6 +979,7 @@ func (w *Window) refresh() {
 			_, asking = w.app.attentionReason(p.SessionKey())
 		}
 		p.showAttention(asking && highlight)
+		p.showHooksOffer(w.hooksOfferFor(p, offered))
 		p.updateHeader(name, busy, split)
 		session := ""
 		if p.running && p.file == nil {

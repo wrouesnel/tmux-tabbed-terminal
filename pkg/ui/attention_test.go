@@ -116,7 +116,7 @@ func TestUpdateAttentionAllocations(t *testing.T) {
 func TestAttentionPrefsOver(t *testing.T) {
 	off, viewing := false, clearOnViewing
 	got := AttentionPrefs{MoveToTop: &off, Clear: &viewing}.over(DefaultConfig().Attention)
-	want := AttentionConfig{MoveToTop: false, Highlight: true, TitleBar: true, Clear: clearOnViewing}
+	want := AttentionConfig{MoveToTop: false, Highlight: true, TitleBar: true, Clear: clearOnViewing, ClaudeHooks: true}
 	if got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
