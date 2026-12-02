@@ -15,6 +15,7 @@ import (
 	"github.com/wrouesnel/ctxstdio"
 	"github.com/wrouesnel/kongutil"
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/askpass"
+	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/attention"
 	"github.com/wrouesnel/tmux-tabbed-terminal/version"
 
 	"github.com/chigopher/pathlib"
@@ -96,6 +97,11 @@ func Entrypoint(ctx context.Context, args []string) (exitCode int) {
 	// else may be written to it.
 	if os.Getenv(askpass.ModeEnv) == "1" {
 		return askpass.Main(ctx, args, stdOut, stdErr)
+	}
+	// A program in tmux, such as a Claude Code hook, asks for attention. It runs apart
+	// from the rest, without the configuration or logging, which it doesn't need.
+	if len(args) > 0 && args[0] == attention.Command {
+		return attention.Main(ctx, Name, args[1:], os.Stdin, stdErr)
 	}
 
 	defer func() {

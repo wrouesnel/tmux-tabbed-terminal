@@ -134,7 +134,11 @@ if [ ! -x "$p" ]; then
 	mv -f "$t" "$p"
 	trap - EXIT
 	# Agents of other versions, unused for a month, are removed.
-	find "$d" -mindepth 1 -maxdepth 1 ! -name "$1" -mtime +30 -exec rm -rf {} + 2>/dev/null || true
+	find "$d" -mindepth 1 -maxdepth 1 ! -name "$1" ! -name ttt-agent -mtime +30 -exec rm -rf {} + 2>/dev/null || true
+fi
+# The agent in use is also at a path of its own, for hooks to run as their attention command.
+if [ "$(readlink "$d/ttt-agent" 2>/dev/null)" != "$p" ]; then
+	ln -sf "$p" "$d/ttt-agent.$$" && mv -f "$d/ttt-agent.$$" "$d/ttt-agent" || rm -f "$d/ttt-agent.$$"
 fi
 exec "$p" serve`
 

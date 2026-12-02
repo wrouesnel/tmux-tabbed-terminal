@@ -348,27 +348,34 @@ It's an ordinary tmux option, read with each poll of the session's host, so it w
 same on this machine, on a remote host and through the agent, without anything else
 installed there. It can also be set on a pane (tmux 3.0 and later) or a whole session.
 
-For [Claude Code](https://code.claude.com/docs/en/hooks), add hooks like these to
-`~/.claude/settings.json` on the host it runs on. They mark the window when Claude waits
-for permission, an answer or your next prompt, and unmark it when you send one:
+For [Claude Code](https://code.claude.com/docs/en/hooks), add these hooks to
+`~/.claude/settings.json` on the host it runs on. They mark the window, with Claude's own
+message, when Claude waits for permission, an answer or your next prompt, and unmark it
+when you send one:
 
 ```json
 {
   "hooks": {
     "Notification": [
-      {"matcher": "permission_prompt", "hooks": [{"type": "command",
-        "command": "[ -z \"$TMUX_PANE\" ] || tmux set-option -w -t \"$TMUX_PANE\" @ttt-attention 'Claude needs your permission'"}]},
-      {"matcher": "elicitation_dialog", "hooks": [{"type": "command",
-        "command": "[ -z \"$TMUX_PANE\" ] || tmux set-option -w -t \"$TMUX_PANE\" @ttt-attention 'Claude has a question for you'"}]},
-      {"matcher": "idle_prompt", "hooks": [{"type": "command",
-        "command": "[ -z \"$TMUX_PANE\" ] || tmux set-option -w -t \"$TMUX_PANE\" @ttt-attention 'Claude is waiting for your input'"}]}
+      {"matcher": "permission_prompt|elicitation_dialog|idle_prompt", "hooks": [{"type": "command",
+        "command": "\"${XDG_CACHE_HOME:-$HOME/.cache}/tmux-tabbed-terminal/agent/ttt-agent\" attention"}]}
     ],
     "UserPromptSubmit": [
       {"hooks": [{"type": "command",
-        "command": "[ -z \"$TMUX_PANE\" ] || tmux set-option -wu -t \"$TMUX_PANE\" @ttt-attention"}]}
+        "command": "\"${XDG_CACHE_HOME:-$HOME/.cache}/tmux-tabbed-terminal/agent/ttt-agent\" attention --clear"}]}
     ]
   }
 }
+```
+
+That path is the attention command on every host: on a remote host, the agent the
+application installed there, and on this one, the application itself, put there when it
+starts. The same hooks work on all of them. Outside tmux the command does nothing. It
+also takes a reason of its own, for scripts:
+
+```sh
+"${XDG_CACHE_HOME:-$HOME/.cache}/tmux-tabbed-terminal/agent/ttt-agent" attention "Build failed"
+"${XDG_CACHE_HOME:-$HOME/.cache}/tmux-tabbed-terminal/agent/ttt-agent" attention --clear
 ```
 
 How a request shows is chosen under Attention in Preferences, or in the configuration

@@ -47,6 +47,11 @@ func TestConnect(t *testing.T) {
 	if err != nil || string(res.Stdout) != "hi\n" {
 		t.Errorf("run: %+v, %v", res, err)
 	}
+	// The agent is also where hooks run it as the attention command.
+	res, err = c.Run(ctx, []string{"sh", "-c", `"$HOME/.cache/tmux-tabbed-terminal/agent/ttt-agent" version`}, nil)
+	if err != nil || strings.TrimSpace(string(res.Stdout)) != testVersion {
+		t.Errorf("the agent at its own path: %+v, %v", res, err)
+	}
 	_ = c.Close()
 
 	// Installed: one command.

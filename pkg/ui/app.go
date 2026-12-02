@@ -25,6 +25,7 @@ import (
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/activity"
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/agent"
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/askpass"
+	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/attention"
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/gtkx"
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/sessionlist"
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/sshconfig"
@@ -264,6 +265,7 @@ func (a *App) startup() {
 	}
 	a.installActions()
 	a.watchInstall()
+	a.linkAttentionCommand()
 
 	// Fill the local session list before the first window opens. Remote hosts fill in as
 	// their first polls come back.
@@ -1075,4 +1077,16 @@ func (a *App) newTerminal() *vte.Terminal {
 		}
 	})
 	return term
+}
+
+// linkAttentionCommand makes the application this host's attention command, where hooks
+// look for it, unless an agent already is. A test binary isn't linked.
+func (a *App) linkAttentionCommand() {
+	self, err := os.Executable()
+	if err != nil || !strings.HasPrefix(filepath.Base(self), "tmux-tabbed-terminal") {
+		return
+	}
+	if err := attention.LinkLocal(); err != nil {
+		a.log.Debug("Could not link the attention command", zap.Error(err))
+	}
 }
