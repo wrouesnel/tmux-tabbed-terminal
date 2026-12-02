@@ -1,6 +1,8 @@
 package claudehooks
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"io"
@@ -214,5 +216,55 @@ func TestHookCommands(t *testing.T) {
 	}
 	if got := run(clearCommand); got != "ttt-agent attention --clear" {
 		t.Errorf("with the agent, clearing: %q", got)
+	}
+}
+
+// TestEnsureCommand installs the attention command here, as on a host without it, from a
+// stand-in agent, and then leaves it alone.
+func TestEnsureCommand(t *testing.T) {
+	cache := t.TempDir()
+	run := func(ctx context.Context, stdin io.Reader, stdout io.Writer, argv ...string) error {
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // test
+		cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache)
+		cmd.Stdin, cmd.Stdout = stdin, stdout
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			return &scriptError{err, stderr.String()}
+		}
+		return nil
+	}
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	_, _ = zw.Write([]byte("#!/bin/sh\necho v-test\n"))
+	_ = zw.Close()
+	asked := ""
+	agent := func(system, machine string) ([]byte, error) {
+		asked = system + " " + machine
+		return buf.Bytes(), nil
+	}
+	ctx := context.Background()
+	installed, err := EnsureCommand(ctx, run, agent)
+	if err != nil || !installed || asked == "" {
+		t.Fatalf("installing: %v, %v, asked for %q", installed, err, asked)
+	}
+	out, err := exec.Command(filepath.Join(cache, marker), "version").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "v-test" {
+		t.Fatalf("installed command: %q, %v", out, err)
+	}
+	if installed, err := EnsureCommand(ctx, run, agent); err != nil || installed {
+		t.Errorf("again: %v, %v", installed, err)
+	}
+	// An agent that doesn't run isn't put in place.
+	_ = os.Remove(filepath.Join(cache, marker))
+	buf.Reset()
+	zw = gzip.NewWriter(&buf)
+	_, _ = zw.Write([]byte("#!/bin/sh\nexit 1\n"))
+	_ = zw.Close()
+	if _, err := EnsureCommand(ctx, run, agent); err == nil {
+		t.Error("installed an agent that doesn't run")
+	}
+	if _, err := os.Stat(filepath.Join(cache, marker)); err == nil {
+		t.Error("a broken agent was put in place")
 	}
 }

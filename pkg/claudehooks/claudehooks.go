@@ -418,3 +418,48 @@ func Write(ctx context.Context, run Runner, was Settings, data []byte) error {
 	err := run(ctx, bytes.NewReader(data), io.Discard, "sh", "-c", writeScript, "sh", was.sum())
 	return errors.Wrap(err, "writing ~/.claude/settings.json")
 }
+
+// commandScript says whether the host has the attention command, and if not, what
+// platform it is.
+const commandScript = `a="${XDG_CACHE_HOME:-$HOME/.cache}/` + marker + `"
+if [ -x "$a" ]; then echo ok; else echo missing "$(uname -s)" "$(uname -m)"; fi`
+
+// installCommandScript puts the gzipped agent its input gives where hooks run it as the
+// attention command, once it's checked it runs. An agent the application starts later
+// puts its own there in its place.
+const installCommandScript = `umask 077
+d="${XDG_CACHE_HOME:-$HOME/.cache}/tmux-tabbed-terminal/agent"
+mkdir -p "$d" || exit 1
+t=$(mktemp "$d/.ttt-agent.XXXXXX") || exit 1
+trap 'rm -f -- "$t"' EXIT
+gzip -dc > "$t" || exit 1
+chmod 700 "$t" || exit 1
+"$t" version > /dev/null || { echo "the agent doesn't run here" >&2; exit 1; }
+mv -f -- "$t" "$d/ttt-agent" || exit 1
+trap - EXIT`
+
+// EnsureCommand puts the attention command on a host which doesn't have it, as one the
+// application reaches without its agent doesn't, so the hooks run it rather than set the
+// option themselves, without Claude's message. agent returns the gzipped agent for a
+// platform, as uname -s and uname -m name it. It reports whether it installed it.
+func EnsureCommand(ctx context.Context, run Runner, agent func(system, machine string) ([]byte, error)) (bool, error) {
+	var out bytes.Buffer
+	if err := run(ctx, nil, &out, "sh", "-c", commandScript); err != nil {
+		return false, errors.Wrap(err, "looking for the attention command")
+	}
+	fields := strings.Fields(out.String())
+	if len(fields) == 1 && fields[0] == "ok" {
+		return false, nil
+	}
+	if len(fields) != 3 || fields[0] != "missing" { //nolint:mnd // the word and the platform
+		return false, errors.Errorf("looking for the attention command: unexpected %q", out.String())
+	}
+	gz, err := agent(fields[1], fields[2])
+	if err != nil {
+		return false, err
+	}
+	if err := run(ctx, bytes.NewReader(gz), io.Discard, "sh", "-c", installCommandScript); err != nil {
+		return false, errors.Wrap(err, "installing the attention command")
+	}
+	return true, nil
+}

@@ -239,6 +239,20 @@ func readMarker(r *bufio.Reader) (string, error) {
 	return "", errors.New("the host's shell printed too much before the agent")
 }
 
+// Gzipped returns the gzipped agent for a platform, as uname -s and uname -m name it. It
+// returns an error wrapping ErrUnsupported if there's none.
+func (b *Binaries) Gzipped(system, machine string) ([]byte, error) {
+	goos, goarch, ok := goPlatform(system, machine)
+	if !ok {
+		return nil, errors.Wrapf(ErrUnsupported, "%s %s", system, machine)
+	}
+	gz, err := os.ReadFile(filepath.Join(b.Dir, binaryName(goos, goarch)))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errors.Wrapf(ErrUnsupported, "%s/%s", goos, goarch)
+	}
+	return gz, err
+}
+
 // install sends the start script the agent for a host's platform, given as uname -s and
 // uname -m: its size and checksum, then the agent.
 func install(w io.Writer, binaries *Binaries, system, machine string) error {

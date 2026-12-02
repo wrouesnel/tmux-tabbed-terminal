@@ -238,12 +238,28 @@ func (w *Window) claudeHooksDialog(name string) {
 			w.showError(title, err.Error())
 			return
 		}
-		runAsync(w.app, func(ctx context.Context) (struct{}, error) {
-			return struct{}{}, claudehooks.Write(ctx, run, r.settings, data)
-		}, func(_ struct{}, err error) {
+		adding := !r.status.Installed
+		agents := w.app.agents()
+		runAsync(w.app, func(ctx context.Context) (error, error) {
+			if err := claudehooks.Write(ctx, run, r.settings, data); err != nil {
+				return nil, err
+			}
+			if !adding || h.Local() || agents == nil {
+				return nil, nil
+			}
+			// Without the application's agent running there, the host has no attention
+			// command: the hooks would set the option themselves, without Claude's message.
+			_, err := claudehooks.EnsureCommand(ctx, run, agents.Gzipped)
+			return err, nil
+		}, func(commandErr error, err error) {
 			if err != nil {
 				w.showError(title, err.Error())
 				return
+			}
+			if commandErr != nil {
+				w.showError("Claude Code's hooks on "+name+" can't show Claude's messages",
+					"They were added, but the attention command couldn't be installed there, so they'll say "+
+						"only that Claude needs your attention: "+commandErr.Error())
 			}
 			w.app.setHooksState(name, !r.status.Installed)
 			if r.status.Installed {
@@ -313,9 +329,9 @@ func (w *Window) askClaudeHooks(host string, r hooksRead) gtk.ResponseType {
 	}
 	if installed {
 		label("<b>Claude Code on "+esc+" can ask for attention.</b>", false)
-		label("Its hooks run the attention command in ~/.cache/tmux-tabbed-terminal/agent: the agent this "+
-			"application installed there, or the application itself on its own computer. Where there's "+
-			"neither, they set the tmux option themselves.", true)
+		label("Its hooks run the attention command in ~/.cache/tmux-tabbed-terminal/agent, which this "+
+			"application put there with them. Where it's missing, they set the tmux option themselves, "+
+			"without Claude's message.", true)
 		remove, _ := gtk.ButtonNewWithMnemonic("_Remove Hooks")
 		addClass(remove, "destructive-action")
 		remove.SetHAlign(gtk.ALIGN_END)

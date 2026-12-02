@@ -371,15 +371,16 @@ when you send one:
 The application can add these for you. When it sees Claude Code running on a host
 without them, the pane offers to set them up, once, and **Claude Code Hooks…** in the
 host's menu adds or removes them at any time. It adds only its own hooks, keeps the
-rest of the file as it was, and saves the old one as `settings.json.ttt-backup`. Hooks it
-adds also work on a host reached through another, which has no agent of its own: there
-they set the option with tmux directly, with a fixed message. Turn **Offer Claude Code's
+rest of the file as it was, and saves the old one as `settings.json.ttt-backup`. Where the
+host has no attention command, as one reached without the agent has none, it installs
+the agent there for the hooks to run. Should the command go missing, the hooks set the
+option with tmux directly, with a fixed message rather than Claude's. Turn **Offer Claude Code's
 hooks** off under Attention in Preferences to never be offered them, nor see the menu
 item.
 
 That path is the attention command on every host: on a remote host, the agent the
-application installed there, and on this one, the application itself, put there when it
-starts. The same hooks work on all of them. Outside tmux the command does nothing. It
+application runs there, or installed there with the hooks, and on this one, the
+application itself, put there when it starts. The same hooks work on all of them. Outside tmux the command does nothing. It
 also takes a reason of its own, for scripts:
 
 ```sh
