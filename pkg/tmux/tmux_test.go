@@ -30,6 +30,12 @@ func newTestClient(t *testing.T) *tmux.Client {
 	t.Cleanup(func() {
 		argv := c.Argv("kill-server")
 		_ = exec.Command(argv[0], argv[1:]...).Run() //nolint:gosec // test helper
+		// tmux leaves its socket behind when its server ends.
+		dir := os.Getenv("TMUX_TMPDIR")
+		if dir == "" {
+			dir = "/tmp"
+		}
+		_ = os.Remove(filepath.Join(dir, fmt.Sprintf("tmux-%d", os.Getuid()), c.SocketName))
 	})
 	t.Cleanup(c.Close)
 	return c
