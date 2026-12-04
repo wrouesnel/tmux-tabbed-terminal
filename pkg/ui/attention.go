@@ -180,6 +180,18 @@ func (a *App) dismissAttention(key string) {
 	a.refreshAll()
 }
 
+// dismissAllAttention takes back every session's request for attention, from the
+// Needs attention heading or a session's menu.
+func (a *App) dismissAllAttention() {
+	for _, r := range a.attn.requests {
+		if h, s := a.lookup(r.key); s != nil {
+			a.takeBackAttention(h, s, r.key, r.reason)
+		}
+	}
+	a.attn.requests = a.attn.requests[:0]
+	a.refreshAll()
+}
+
 // takeBackAttention hides a session's request for attention and clears it in tmux, so
 // every client of the session sees it go.
 func (a *App) takeBackAttention(h *Host, s *tmux.Session, key, reason string) {

@@ -1031,7 +1031,7 @@ func (sb *sidebar) attentionEntries(entries []listEntry, now time.Time, shown ma
 		return entries
 	}
 	if sb.attnHead == nil {
-		sb.attnHead = newAttentionHeaderRow()
+		sb.attnHead = newAttentionHeaderRow(app)
 		sb.rowKeys[sb.attnHead.row.Native()] = attnHeaderKey
 	}
 	sb.attnHead.update(app.attentionCount())
@@ -1070,7 +1070,7 @@ type attentionHeaderRow struct {
 }
 
 // newAttentionHeaderRow builds the heading of the sessions asking for attention.
-func newAttentionHeaderRow() *attentionHeaderRow {
+func newAttentionHeaderRow(app *App) *attentionHeaderRow {
 	h := &attentionHeaderRow{shown: -1}
 	h.row, _ = gtk.ListBoxRowNew()
 	h.row.SetSelectable(false)
@@ -1085,9 +1085,16 @@ func newAttentionHeaderRow() *attentionHeaderRow {
 	h.count, _ = gtk.LabelNew("")
 	addClass(h.count, "ttt-host-status")
 	box, _ := gtk.BoxNew(gtk.ORIENTATION_HORIZONTAL, rowSpacing)
+	dismiss, _ := gtk.ButtonNewFromIconName(firstIcon("edit-clear-all-symbolic", "edit-clear-symbolic"),
+		gtk.ICON_SIZE_MENU)
+	dismiss.SetRelief(gtk.RELIEF_NONE)
+	dismiss.SetFocusOnClick(false)
+	dismiss.SetTooltipText("Dismiss All Requests for Attention")
+	dismiss.Connect("clicked", app.dismissAllAttention)
 	box.PackStart(mark, false, false, 0)
 	box.PackStart(label, true, true, 0)
 	box.PackStart(h.count, false, false, 0)
+	box.PackStart(dismiss, false, false, 0)
 	h.row.Add(box)
 	h.row.ShowAll()
 	return h
@@ -1308,6 +1315,7 @@ func sessionMenu(id string, pinned, shown, asking bool) *glib.MenuModel {
 	if asking {
 		attention := glib.MenuNew()
 		attention.AppendItem(item("Dismiss Request for Attention", "win.session-dismiss-attention"))
+		attention.AppendItem(glib.MenuItemNewWithLabelAndAction("Dismiss All Requests for Attention", "win.dismiss-all-attention"))
 		menu.AppendSectionWithoutLabel(&attention.MenuModel)
 	}
 	menu.AppendSectionWithoutLabel(&open.MenuModel)

@@ -288,6 +288,7 @@ func (w *Window) installActions() {
 	addStr("window-rename", w.RenameWindow)
 	addStr("session-kill", w.KillSession)
 	addStr("session-dismiss-attention", w.app.dismissAttention)
+	add("dismiss-all-attention", w.app.dismissAllAttention)
 	addStr("session-save-scrollback", func(key string) { w.SaveScrollback(key, false) })
 	addStr("session-save-scrollback-as", func(key string) { w.SaveScrollback(key, true) })
 	add("save-scrollback", func() { w.SaveScrollback(w.sessionPane().SessionKey(), false) })

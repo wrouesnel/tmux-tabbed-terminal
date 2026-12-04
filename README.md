@@ -441,7 +441,9 @@ file's `attention:` section:
 * **Clear a request**: when you type in the session (the default), or as soon as a focused
   window shows it. Either way the option is unset in tmux, so every client of the session
   sees it go, and the program can take it back itself. Dismiss Request for Attention in
-  the session's menu, or the ✕ on its pane, always does.
+  the session's menu, or the ✕ on its pane, always does. Dismiss All Requests for
+  Attention, in the same menu or as the button on the Needs attention heading, clears
+  every session's at once.
 
 ## Configuration
 
