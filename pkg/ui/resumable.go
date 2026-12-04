@@ -1,14 +1,17 @@
 package ui
 
 import (
+	"context"
 	"html"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/gotk3/gotk3/gtk"
 
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/tmux"
+	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/tmuxinstall"
 )
 
 // hostResumable is what's known of whether a host's tmux server survives its own crash,
@@ -106,11 +109,18 @@ func newResumableBar(p *Pane) *gtk.InfoBar {
 	p.resumableLabel.SetLineWrap(true)
 	content, _ := bar.GetContentArea()
 	content.PackStart(p.resumableLabel, true, true, 0)
+	p.resumableInstall, _ = gtk.ButtonNewWithMnemonic("_Install…")
+	bar.AddActionWidget(p.resumableInstall, gtk.RESPONSE_ACCEPT)
+	p.resumableInstall.SetTooltipText("Install the resumable build of tmux on this host")
 	bar.AddButton("_Not Now", gtk.RESPONSE_CANCEL)
 	bar.AddButton("_Don't Warn Again", gtk.RESPONSE_REJECT)
 	bar.Connect("response", func(_ *gtk.InfoBar, response gtk.ResponseType) {
 		a, host := p.win.app, p.resumableHost
 		if host == "" {
+			return
+		}
+		if response == gtk.RESPONSE_ACCEPT {
+			p.win.offerTmuxInstall(p, host)
 			return
 		}
 		if response == gtk.RESPONSE_REJECT {
@@ -164,8 +174,87 @@ func (p *Pane) showResumableWarning(host string) {
 				sessions = len(h.snapshot.Sessions)
 			}
 			p.resumableLabel.SetMarkup(resumableWarning(host, r.status, sessions))
+			// A build with crash recovery turned off needs it turned on, not installed.
+			p.resumableInstall.SetVisible(!r.status.Build)
 		}
 	}
 	p.resumableHost = host
 	p.resumableBar.SetVisible(host != "")
+}
+
+// installSessionName is the name of the session the resumable build is installed in.
+const installSessionName = "install-resumable-tmux"
+
+// offerTmuxInstall asks a host what it runs, then offers to install the resumable build
+// of tmux there, saying how, and does it in a new session shown in the pane, where sudo
+// can ask for a password.
+func (w *Window) offerTmuxInstall(p *Pane, hostName string) {
+	h := w.app.host(hostName)
+	if h == nil {
+		return
+	}
+	runAsync(w.app, func(ctx context.Context) (tmuxinstall.Host, error) {
+		return tmuxinstall.Probe(ctx, tmuxinstall.Runner(hostRunner(h)))
+	}, func(host tmuxinstall.Host, err error) {
+		if err != nil {
+			w.showError("Could not install tmux on "+hostName, err.Error())
+			return
+		}
+		plan := tmuxinstall.Choose(host)
+		if plan.Method == tmuxinstall.Unsupported {
+			w.showInfo("The resumable build of tmux can't be installed on "+hostName,
+				"It's built for Linux on x86-64 and ARM64. "+tmuxinstall.Project+" says how to build it.")
+			return
+		}
+		if w.confirmTmuxInstall(hostName, plan) != gtk.RESPONSE_ACCEPT {
+			return
+		}
+		if r := w.app.resumable[hostName]; r != nil {
+			r.notNow = true
+		}
+		w.app.refreshAll()
+		runAsync(w.app, func(ctx context.Context) (string, error) {
+			return h.client.NewCommandSession(ctx, installSessionName, tmuxinstall.Argv(plan))
+		}, func(id string, err error) {
+			if err != nil {
+				w.showError("Could not install tmux on "+hostName, err.Error())
+				return
+			}
+			if p.closed {
+				p = w.activePane
+			}
+			p.Show(sessionKey(hostName, id))
+			p.Focus()
+			h.requestPoll()
+		})
+	})
+}
+
+// confirmTmuxInstall asks whether to install the resumable build of tmux on a host as
+// a plan says.
+func (w *Window) confirmTmuxInstall(hostName string, plan tmuxinstall.Plan) gtk.ResponseType {
+	where := "on " + hostName
+	if hostName == LocalHost {
+		where = "on this computer"
+	}
+	commands, sudoNote := "", ""
+	for _, c := range plan.Commands {
+		commands += "\n  " + c
+		if strings.Contains(c, "sudo ") {
+			sudoNote = ", where sudo asks for your password"
+		}
+	}
+	dlg := gtk.MessageDialogNew(w.window, gtk.DIALOG_MODAL|gtk.DIALOG_DESTROY_WITH_PARENT,
+		gtk.MESSAGE_QUESTION, gtk.BUTTONS_NONE, "%s", "Install the resumable build of tmux "+where+"?")
+	defer dlg.Destroy()
+	dlg.FormatSecondaryMarkup("%s", "It comes from "+html.EscapeString(plan.Source)+
+		". These run in a new session"+sudoNote+":\n<tt>"+html.EscapeString(commands)+
+		"</tt>\n\nThe tmux server running now keeps its sessions, and stays the old build until "+
+		"it's started again: servers started after the install survive a crash.")
+	_, _ = dlg.AddButton("_Cancel", gtk.RESPONSE_CANCEL)
+	if btn, err := dlg.AddButton("_Install", gtk.RESPONSE_ACCEPT); err == nil {
+		addClass(btn, "suggested-action")
+	}
+	dlg.SetDefaultResponse(gtk.RESPONSE_ACCEPT)
+	return dlg.Run()
 }

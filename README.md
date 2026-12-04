@@ -41,8 +41,15 @@ or split the window to watch several sessions side by side.
   running in them. With `tmux: warn-not-resumable: true` in the configuration file, the
   first time a host's server is reached, a pane of it warns when the server isn't the
   resumable build of tmux, which keeps sessions running through a crash of its server, or
-  has it turned off. Not Now puts the warning off until the application restarts, and
-  Don't Warn Again for good, for that host. Whatever the server, panes keep their places
+  has it turned off. Install… installs the
+  [resumable build](https://github.com/wrouesnel/tmux) on that host, after showing the
+  commands it runs: from its PPA on Ubuntu 24.04 and 26.04, from its COPR repository on
+  Fedora 43 to 45 and Enterprise Linux 8 to 10, and otherwise, on Linux on x86-64 or ARM64,
+  as a static binary in `/usr/local/bin`, checked against its signed checksums. It runs in
+  a new session, where sudo can ask for your password, and checks tmux is the resumable
+  build at the end. The server already running stays the old build, keeping its sessions,
+  until it's started again. Not Now puts the warning off until the application restarts,
+  and Don't Warn Again for good, for that host. Whatever the server, panes keep their places
   when it ends under them, to reattach once their sessions are back (see
   [Usage](#usage)).
 * **Links.** URLs, markdown links and images such as `[docs](docs/README.md)` or

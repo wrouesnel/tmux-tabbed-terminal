@@ -55,3 +55,23 @@ func (c *Client) StartServer(ctx context.Context) error {
 	_, err := c.run(ctx, "start-server")
 	return err
 }
+
+// NewCommandSession creates a detached session running argv, named name, or a name tmux
+// picks if one by that name is already running, and returns its ID.
+func (c *Client) NewCommandSession(ctx context.Context, name string, argv []string) (string, error) {
+	run := func(named bool) (string, error) {
+		args := []string{"new-session", "-d", "-P", "-F", "#{session_id}"}
+		if named {
+			args = append(args, "-s", name)
+		}
+		return c.run(ctx, append(args, argv...)...)
+	}
+	out, err := run(name != "")
+	if err != nil && name != "" && strings.Contains(err.Error(), "duplicate session") {
+		out, err = run(false)
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}

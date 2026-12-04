@@ -55,9 +55,10 @@ type Pane struct {
 	hooksLabel *gtk.Label
 	// resumableBar warns that resumableHost's tmux server doesn't survive a crash, while
 	// it's shown.
-	resumableBar   *gtk.InfoBar
-	resumableHost  string
-	resumableLabel *gtk.Label
+	resumableBar     *gtk.InfoBar
+	resumableHost    string
+	resumableInstall *gtk.Button
+	resumableLabel   *gtk.Label
 	// lost is the session the pane showed when its tmux server ended under it.
 	lost lostSession
 	// reattachedItself is when the pane last reattached by itself, after its resumable
