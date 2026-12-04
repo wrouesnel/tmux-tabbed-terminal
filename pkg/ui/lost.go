@@ -17,10 +17,11 @@ type lostSession struct {
 	host, id, name string
 }
 
-// Recovering a resumable server: how long its sessions are waited for, and how often
-// it's asked for them meanwhile.
+// Recovering a resumable server: how long it's given to start and take up its sessions,
+// which takes about a second for a hundred, more on a slow host, and how often it's
+// tried, or asked for them, meanwhile.
 const (
-	recoverWait  = 5 * time.Second
+	recoverWait  = 10 * time.Second
 	recoverEvery = 250 * time.Millisecond
 )
 
@@ -30,6 +31,21 @@ const (
 // whose last session ended, or which detached, exits without an error.
 func serverLost(snap *tmux.Snapshot, exitErr error) bool {
 	return snap != nil && len(snap.Sessions) == 0 && exitErr != nil
+}
+
+// selfReattachGap is how long after reattaching by itself a pane may do so again.
+const selfReattachGap = 30 * time.Second
+
+// mayReattachItself reports whether the pane may reattach by itself, after its resumable
+// server came back: not if it did so lately, so a client that keeps failing waits for
+// Reattach instead. It notes that it does.
+func (p *Pane) mayReattachItself() bool {
+	now := time.Now()
+	if now.Sub(p.reattachedItself) < selfReattachGap {
+		return false
+	}
+	p.reattachedItself = now
+	return true
 }
 
 // loseSession has a pane wait for the session it showed, which ended with its tmux
@@ -106,11 +122,25 @@ func (a *App) recoverServer(h *Host) {
 		return
 	}
 	a.recovering[h.Name] = true
-	runAsync(a, func(ctx context.Context) (*tmux.Snapshot, error) {
-		if err := h.client.StartServer(ctx); err != nil {
-			return nil, err
-		}
+	runAsync(a, func(context.Context) (*tmux.Snapshot, error) {
+		// It takes longer than a command's usual time.
+		ctx, cancel := context.WithTimeout(a.ctx, recoverWait+commandTimeout)
+		defer cancel()
 		deadline := time.Now().Add(recoverWait)
+		// While the crashed server is still going, as when it's writing its core, starting
+		// another fails: it's tried again.
+		for {
+			err := h.client.StartServer(ctx)
+			if err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				return nil, err
+			}
+			time.Sleep(recoverEvery)
+		}
+		// The sessions are back once it has started; they're asked for until they are,
+		// to be sure.
 		for {
 			snap, err := h.client.Snapshot(ctx)
 			if err != nil || len(snap.Sessions) > 0 || time.Now().After(deadline) {

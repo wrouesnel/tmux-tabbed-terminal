@@ -766,6 +766,10 @@ func (w *Window) paneExited(p *Pane, exitErr error) {
 
 		_, s := w.app.lookup(key)
 		switch {
+		case s != nil && exitErr != nil && w.app.resumable[h.Name].wasActive() && p.mayReattachItself():
+			// The resumable server ended under the client, and is back already, with
+			// the session: it's taken up again.
+			p.attach(key)
 		case s != nil:
 			// The client detached, but the session is still there.
 			p.showEmpty("Detached", fmt.Sprintf("The session “%s” is still running.", w.app.sessionName(key)), true)

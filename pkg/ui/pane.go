@@ -60,6 +60,9 @@ type Pane struct {
 	resumableLabel *gtk.Label
 	// lost is the session the pane showed when its tmux server ended under it.
 	lost lostSession
+	// reattachedItself is when the pane last reattached by itself, after its resumable
+	// server came back, so a client that keeps failing isn't started again and again.
+	reattachedItself time.Time
 	// want is the session a restored pane is to show once its host's sessions are known.
 	want      wantedSession
 	headerDot *gtk.Label

@@ -45,3 +45,17 @@ func TestFindLost(t *testing.T) {
 		}
 	}
 }
+
+func TestMayReattachItself(t *testing.T) {
+	p := &Pane{}
+	if !p.mayReattachItself() {
+		t.Fatal("first time refused")
+	}
+	if p.mayReattachItself() {
+		t.Error("again at once allowed")
+	}
+	p.reattachedItself = p.reattachedItself.Add(-selfReattachGap)
+	if !p.mayReattachItself() {
+		t.Error("refused after the gap")
+	}
+}
