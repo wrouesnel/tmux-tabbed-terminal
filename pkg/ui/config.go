@@ -239,7 +239,7 @@ const (
 // DefaultConfig returns the default configuration.
 func DefaultConfig() Config {
 	return Config{
-		Tmux: TmuxConfig{Binary: "tmux", ControlMode: true},
+		Tmux: TmuxConfig{Binary: "tmux", ControlMode: true, WarnNotResumable: true},
 		Appearance: AppearanceConfig{
 			UseGnomeTerminalProfile: true,
 			ScrollbackLines:         defaultScrollback,

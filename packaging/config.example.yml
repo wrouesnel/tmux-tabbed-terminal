@@ -18,8 +18,9 @@ tmux:
   # client of one of the sessions.
   control-mode: true
   # Warn, in a pane of each host, when the host's tmux server wouldn't survive its own
-  # crash, which ends every session on it: when it isn't the resumable build of tmux.
-  warn-not-resumable: false
+  # crash, which ends every session on it: when it isn't the resumable build of tmux. The
+  # warning offers to install it.
+  warn-not-resumable: true
   # Select a tmux server other than the default one, as with tmux -L or tmux -S.
   socket-name: ""
   socket-path: ""
