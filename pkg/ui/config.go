@@ -41,6 +41,10 @@ type TmuxConfig struct {
 	// client kept running for each host, on tmux 3.2 and later, rather than starting tmux
 	// (or ssh) for each. Preferences changes it, and that choice is remembered.
 	ControlMode bool `yaml:"control-mode"`
+	// WarnNotResumable warns, in a pane of each host, when the host's tmux server
+	// doesn't survive its own crash: when it isn't the resumable build of tmux, or has
+	// resuming turned off.
+	WarnNotResumable bool `yaml:"warn-not-resumable"`
 	// SocketName selects a server by name, as with tmux -L.
 	SocketName string `yaml:"socket-name"`
 	// SocketPath selects a server by socket path, as with tmux -S.

@@ -37,6 +37,12 @@ or split the window to watch several sessions side by side.
 * **Host keys.** When ssh refuses a host because its key has changed, or because no key
   is known for it, the application says so and shows the key's fingerprint, and can
   trust the new key for you.
+* **Crash warning.** A tmux server that crashes ends every session on it, and everything
+  running in them. With `tmux: warn-not-resumable: true` in the configuration file, the
+  first time a host's server is reached, a pane of it warns when the server isn't the
+  resumable build of tmux, which keeps sessions running through a crash of its server, or
+  has it turned off. Not Now puts the warning off until the application restarts, and
+  Don't Warn Again for good, for that host.
 * **Links.** URLs, markdown links and images such as `[docs](docs/README.md)` or
   `![shot](img/a.png)`, file paths, and hyperlinks that programs such as `ls --hyperlink`
   print are underlined under the pointer. Clicking one copies its text as shown, such as

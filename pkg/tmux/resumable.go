@@ -1,0 +1,49 @@
+package tmux
+
+import (
+	"context"
+	"strings"
+)
+
+// Resumable says whether a tmux server survives its own crash: whether it's the
+// crash-resumable build of tmux, whose panes are kept by processes of their own while
+// the server saves its state, so a server started after a crash takes them up again.
+type Resumable struct {
+	// Build is set when the server is the resumable build, and Version is that build's
+	// version, such as "3.8-r1".
+	Build   bool
+	Version string
+	// Active is set when its panes are kept and its state saved, so a crash of this
+	// server is survived. The build can have it turned off.
+	Active bool
+}
+
+// resumableCommand asks whether the server is resumable. Other servers print "|", as
+// formats they don't know are empty.
+//
+//nolint:gochecknoglobals // a fixed command
+var resumableCommand = [][]string{{"display-message", "-p", "#{server_resumable}|#{resumable_version}"}}
+
+// ParseResumable parses what resumableCommand prints.
+func ParseResumable(out string) Resumable {
+	active, version, _ := strings.Cut(strings.TrimSpace(out), "|")
+	version = strings.TrimSpace(version)
+	return Resumable{Build: version != "", Version: version, Active: strings.TrimSpace(active) == "1"}
+}
+
+// ServerResumable asks the server whether it survives its own crash, through the
+// running control client if there is one.
+func (c *Client) ServerResumable(ctx context.Context) (Resumable, error) {
+	var out string
+	err := errControlClosed
+	if cc := c.runningControl(); cc != nil {
+		out, err = cc.run(ctx, resumableCommand, c.Timeout, nil)
+	}
+	if err != nil {
+		out, err = c.run(ctx, resumableCommand[0]...)
+	}
+	if err != nil {
+		return Resumable{}, err
+	}
+	return ParseResumable(out), nil
+}

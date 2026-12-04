@@ -314,3 +314,19 @@ func TestSetControl(t *testing.T) {
 		t.Fatalf("no control client once turned on again: %v", err)
 	}
 }
+
+// TestServerResumableStock asks a stock tmux whether it's resumable, through a control
+// client and without one: it isn't, and asking isn't an error.
+func TestServerResumableStock(t *testing.T) {
+	ctx := context.Background()
+	plain := newTestClient(t)
+	if _, err := plain.NewSession(ctx, "one", t.TempDir()); err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	for name, c := range map[string]*tmux.Client{"plain": plain, "control": controlTestClient(t, "two")} {
+		r, err := c.ServerResumable(ctx)
+		if err != nil || r != (tmux.Resumable{}) {
+			t.Errorf("%s: %+v, %v", name, r, err)
+		}
+	}
+}

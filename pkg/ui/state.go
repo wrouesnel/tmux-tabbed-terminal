@@ -52,6 +52,9 @@ type uiState struct {
 	KeySetupDeclined []string `yaml:"key-setup-declined,omitempty"`
 	// ClaudeHooksDeclined are the hosts not to offer Claude Code's hooks for again.
 	ClaudeHooksDeclined []string `yaml:"claude-hooks-declined,omitempty"`
+	// ResumableDeclined are the hosts not to warn again that their tmux server doesn't
+	// survive a crash.
+	ResumableDeclined []string `yaml:"resumable-declined,omitempty"`
 }
 
 // AttentionPrefs are the choices made in Preferences for sessions that ask for

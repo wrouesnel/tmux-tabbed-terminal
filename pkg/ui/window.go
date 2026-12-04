@@ -100,6 +100,9 @@ type Window struct {
 	// hooksOffered is refresh's scratch space: the hosts a pane offers Claude Code's hooks
 	// for, so only one pane of the window does.
 	hooksOffered map[string]bool
+	// resumableWarned is refresh's scratch space too: the hosts a pane warns don't
+	// survive a crash of their tmux server.
+	resumableWarned map[string]bool
 	// undo holds the window's layouts before its last changes, the last last, and
 	// dragPage the page whose tab is being dragged.
 	undo     []layoutSnapshot
@@ -993,6 +996,7 @@ func (w *Window) refresh() {
 	now := timeNow()
 	highlight := w.app.attention().Highlight
 	offered := reuse(&w.hooksOffered)
+	warned := reuse(&w.resumableWarned)
 	for _, p := range panes {
 		name := "Empty"
 		busy, asking := false, false
@@ -1006,6 +1010,7 @@ func (w *Window) refresh() {
 		}
 		p.showAttention(asking && highlight)
 		p.showHooksOffer(w.hooksOfferFor(p, offered))
+		p.showResumableWarning(w.resumableWarningFor(p, warned))
 		p.updateHeader(name, busy, split)
 		session := ""
 		if p.running && p.file == nil {

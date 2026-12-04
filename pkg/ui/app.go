@@ -125,6 +125,9 @@ type App struct {
 	passwordUsed map[string]bool
 	// claudeHooks is what's known of each host's Claude Code hooks, by host name.
 	claudeHooks map[string]*hostHooks
+	// resumable is what's known of whether each host's tmux server survives its own
+	// crash, by host name.
+	resumable map[string]*hostResumable
 	// addHostDraft is what Add Host was last given, if it couldn't add the host, so the
 	// dialog offers it again.
 	addHostDraft *addHostDraft
@@ -193,6 +196,7 @@ func Run(ctx context.Context, cfg Config, opts Options) error {
 		groups:       map[string]string{},
 		passwordUsed: map[string]bool{},
 		claudeHooks:  map[string]*hostHooks{},
+		resumable:    map[string]*hostResumable{},
 		grouped:      cfg.Sidebar.GroupByApplication,
 		pollCtx:      pollCtx,
 		windows:      map[*Window]struct{}{},
@@ -801,6 +805,7 @@ func (a *App) applySnapshot(h *Host, snap *tmux.Snapshot, err error) {
 		a.offerKeySetupOnce(h)
 		a.noticeClaude(h, snap)
 	}
+	a.noticeResumable(h, snap, err)
 	if err != nil {
 		// The sessions can't be reached, so don't offer them.
 		snap = &tmux.Snapshot{}
