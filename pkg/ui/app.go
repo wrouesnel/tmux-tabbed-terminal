@@ -128,6 +128,8 @@ type App struct {
 	// resumable is what's known of whether each host's tmux server survives its own
 	// crash, by host name.
 	resumable map[string]*hostResumable
+	// recovering are the hosts whose resumable tmux server is being started again.
+	recovering map[string]bool
 	// addHostDraft is what Add Host was last given, if it couldn't add the host, so the
 	// dialog offers it again.
 	addHostDraft *addHostDraft
@@ -197,6 +199,7 @@ func Run(ctx context.Context, cfg Config, opts Options) error {
 		passwordUsed: map[string]bool{},
 		claudeHooks:  map[string]*hostHooks{},
 		resumable:    map[string]*hostResumable{},
+		recovering:   map[string]bool{},
 		grouped:      cfg.Sidebar.GroupByApplication,
 		pollCtx:      pollCtx,
 		windows:      map[*Window]struct{}{},

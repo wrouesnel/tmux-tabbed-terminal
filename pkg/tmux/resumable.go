@@ -47,3 +47,11 @@ func (c *Client) ServerResumable(ctx context.Context) (Resumable, error) {
 	}
 	return ParseResumable(out), nil
 }
+
+// StartServer starts the server, if it isn't running. The resumable build takes up the
+// sessions it saved, if it ended without being killed, as in a crash. Another server
+// with no sessions exits again at once.
+func (c *Client) StartServer(ctx context.Context) error {
+	_, err := c.run(ctx, "start-server")
+	return err
+}

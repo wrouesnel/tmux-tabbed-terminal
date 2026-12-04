@@ -58,6 +58,8 @@ type Pane struct {
 	resumableBar   *gtk.InfoBar
 	resumableHost  string
 	resumableLabel *gtk.Label
+	// lost is the session the pane showed when its tmux server ended under it.
+	lost lostSession
 	// want is the session a restored pane is to show once its host's sessions are known.
 	want      wantedSession
 	headerDot *gtk.Label
@@ -464,13 +466,17 @@ func (p *Pane) awaitsReattach() bool {
 
 // reattach attaches the pane to its session again, as its Reattach button does.
 func (p *Pane) reattach() {
+	if p.lost.host != "" {
+		p.reattachLost()
+		return
+	}
 	p.attach(p.SessionKey())
 }
 
 // showFile shows a file from a host in the pane, in place of the terminal. The pane
 // mustn't have a tmux client running.
 func (p *Pane) showFile(host, name string) {
-	p.want = wantedSession{}
+	p.want, p.lost = wantedSession{}, lostSession{}
 	if p.file == nil {
 		p.file = newFilePreview(p)
 		p.stack.AddNamed(p.file.root, pageFile)
@@ -524,7 +530,7 @@ func (p *Pane) Focus() {
 // one is replaced: its tty is on the other host. The ssh master connection makes that
 // quick too.
 func (p *Pane) Show(key string) {
-	p.want = wantedSession{}
+	p.want, p.lost = wantedSession{}, lostSession{}
 	p.hidePreview()
 	hostName, id := splitKey(key)
 	if p.running && p.SessionKey() == key {
@@ -562,6 +568,7 @@ func (p *Pane) attach(key string) {
 	if id == "" || h == nil || p.closed {
 		return
 	}
+	p.lost = lostSession{}
 	log := p.win.app.log.With(zap.String("host", hostName), zap.String("session", id))
 
 	// The first client on a host waits for its tmux version, which says whether it can
@@ -702,7 +709,7 @@ func (p *Pane) exited(generation int, err error) {
 	p.win.app.log.Debug("tmux client exited", zap.String("session", p.sessionID), zap.Error(err))
 	p.running, p.tty, p.client = false, "", nil
 	p.hidePreview()
-	p.win.paneExited(p)
+	p.win.paneExited(p, err)
 }
 
 // terminalEnv returns the environment of a tmux client.

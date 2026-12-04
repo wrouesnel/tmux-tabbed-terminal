@@ -50,6 +50,8 @@ func (w *Window) saveNode(n node) *savedNode {
 			return nil
 		case n.want.host != "":
 			return &savedNode{Host: n.want.host, Session: n.want.name}
+		case n.lost.host != "" && !n.running:
+			return &savedNode{Host: n.lost.host, Session: n.lost.name}
 		case n.running:
 			host, _ := splitKey(n.SessionKey())
 			if _, s := w.app.lookup(n.SessionKey()); s != nil {
@@ -220,7 +222,9 @@ func (a *App) showWanted(h *Host) {
 			if s := a.findSession(h.Name, name); s != nil {
 				p.Show(sessionKey(h.Name, s.ID))
 			} else {
-				p.showEmpty("Not running", fmt.Sprintf("The session “%s” isn't running on %s.", name, h.Name), false)
+				// It waits for the session, as for one lost with its server.
+				p.lost = lostSession{host: h.Name, name: name}
+				p.showLost(true)
 			}
 		}
 		if changed {

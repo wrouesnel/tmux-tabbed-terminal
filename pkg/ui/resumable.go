@@ -17,6 +17,15 @@ type hostResumable struct {
 	checked bool
 	status  tmux.Resumable
 	notNow  bool
+	// recheck is set once the host couldn't be polled, or had no sessions: its server
+	// may have been replaced, so it's asked again once it has sessions. What it said
+	// last is kept meanwhile, to start it again if it was resumable.
+	recheck bool
+}
+
+// wasActive reports whether the host's server, when last asked, survived a crash.
+func (r *hostResumable) wasActive() bool {
+	return r != nil && r.checked && r.status.Active
 }
 
 // atRisk reports whether a crash of the host's server would end its sessions.
@@ -31,18 +40,25 @@ func (a *App) warnResumable(h *Host) bool {
 }
 
 // noticeResumable asks a host's tmux server, the first time it's polled with sessions,
-// whether it survives its own crash, so a pane can warn when it doesn't. A host that
+// whether it survives its own crash: so a pane can warn when it doesn't, and so it can be
+// started again, taking up its sessions, when it does. A host that
 // can't be polled, or has no sessions, is asked again later: its server may have been
 // replaced.
 func (a *App) noticeResumable(h *Host, snap *tmux.Snapshot, err error) {
+	old := a.resumable[h.Name]
 	if err != nil || snap == nil || len(snap.Sessions) == 0 {
-		delete(a.resumable, h.Name)
+		if old != nil {
+			old.recheck = true
+		}
 		return
 	}
-	if a.resumable[h.Name] != nil || !a.warnResumable(h) || slices.Contains(a.state.ResumableDeclined, h.Name) {
+	if old != nil && !old.recheck {
 		return
 	}
 	r := &hostResumable{}
+	if old != nil {
+		r.notNow = old.notNow
+	}
 	a.resumable[h.Name] = r
 	runAsync(a, h.client.ServerResumable, func(status tmux.Resumable, err error) {
 		if err != nil || a.resumable[h.Name] != r {

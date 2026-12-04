@@ -740,9 +740,14 @@ func (w *Window) DetachSession(key string) {
 }
 
 // paneExited handles a pane whose tmux client stopped.
-func (w *Window) paneExited(p *Pane) {
+func (w *Window) paneExited(p *Pane, exitErr error) {
 	key := p.SessionKey()
-	hostName, _ := splitKey(key)
+	hostName, id := splitKey(key)
+	// Its name, while it's still known: the server may have gone with it.
+	var lostName string
+	if _, s := w.app.lookup(key); s != nil {
+		lostName = s.Name
+	}
 	h := w.app.host(hostName)
 	if h == nil {
 		p.showEmpty("Host removed", "The host of this session is no longer listed.", false)
@@ -766,6 +771,11 @@ func (w *Window) paneExited(p *Pane) {
 			p.showEmpty("Detached", fmt.Sprintf("The session “%s” is still running.", w.app.sessionName(key)), true)
 		case err != nil:
 			p.showEmpty("Disconnected", fmt.Sprintf("Could not reach %s: %v", h.Name, err), true)
+		case serverLost(snap, exitErr) && lostName != "":
+			// The server ended under the client, as in a crash, not as when its last
+			// session ended: the pane keeps its place, for the session once it's back.
+			p.loseSession(lostSession{host: h.Name, id: id, name: lostName})
+			w.app.recoverServer(h)
 		case w.pageOf(p) != nil && len(w.pageOf(p).layout.Panes()) > 1:
 			w.ClosePane(p)
 			return
@@ -1003,6 +1013,11 @@ func (w *Window) refresh() {
 		switch {
 		case p.file != nil:
 			name = p.file.title()
+		case p.lost.host != "":
+			name = p.lost.name
+			if p.lost.host != LocalHost {
+				name += " (" + p.lost.host + ")"
+			}
 		case p.running:
 			name = w.app.sessionName(p.SessionKey())
 			busy = w.app.tracker.State(p.SessionKey(), now).Active

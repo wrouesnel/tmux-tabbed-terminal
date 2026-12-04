@@ -42,7 +42,9 @@ or split the window to watch several sessions side by side.
   first time a host's server is reached, a pane of it warns when the server isn't the
   resumable build of tmux, which keeps sessions running through a crash of its server, or
   has it turned off. Not Now puts the warning off until the application restarts, and
-  Don't Warn Again for good, for that host.
+  Don't Warn Again for good, for that host. Whatever the server, panes keep their places
+  when it ends under them, to reattach once their sessions are back (see
+  [Usage](#usage)).
 * **Links.** URLs, markdown links and images such as `[docs](docs/README.md)` or
   `![shot](img/a.png)`, file paths, and hyperlinks that programs such as `ls --hyperlink`
   print are underlined under the pointer. Clicking one copies its text as shown, such as
@@ -356,6 +358,15 @@ offers to, the title bar has a Reattach All button, which reattaches every such 
 every window at once, such as after a remote host comes back. If its session
 ends, the pane closes, or, if it's the only pane, moves on to the most recently active
 session.
+
+If the tmux server itself ends under its clients, as in a crash or with `kill-server`,
+every pane keeps its place and waits for the session it showed, offering to reattach.
+Once sessions are back, started again by hand or by a plugin such as tmux-resurrect,
+Reattach, or Reattach All, returns each waiting pane to its session, found by its name,
+and leaves the others waiting until they're back, or the pane shows something else or
+closes. A pane restored at start whose session isn't running waits the same way. A
+server that's the resumable build of tmux is started again at once, taking up its
+sessions with their IDs, and the panes return to them by themselves.
 
 ## Sessions that need attention
 

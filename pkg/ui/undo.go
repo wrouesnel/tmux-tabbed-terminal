@@ -31,6 +31,7 @@ type nodeSnapshot struct {
 	pane     *Pane
 	key      string
 	want     wantedSession
+	lost     lostSession
 	fileHost string
 	file     string
 	splitDir gtk.Orientation
@@ -57,6 +58,8 @@ func snapshotNode(n node) *nodeSnapshot {
 	case *Pane:
 		s := &nodeSnapshot{pane: n, want: n.want}
 		switch {
+		case n.lost.host != "" && !n.running:
+			s.lost = n.lost
 		case n.file != nil:
 			s.fileHost, s.file = n.file.host, n.file.file
 		case n.running:
@@ -223,6 +226,9 @@ func (w *Window) buildNode(n *nodeSnapshot, used map[*Pane]bool, panes map[*Pane
 		p.showFile(n.fileHost, n.file)
 	case n.want.host != "":
 		w.awaitSession(p, n.want.host, n.want.name)
+	case n.lost.host != "":
+		p.lost = n.lost
+		p.reattachLost()
 	case n.key != "":
 		if _, s := w.app.lookup(n.key); s != nil {
 			p.Show(n.key)
