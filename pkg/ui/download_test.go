@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -55,5 +57,29 @@ func TestDownloadable(t *testing.T) {
 		if got := c.l.downloadable(); got != c.want {
 			t.Errorf("%+v: got %v", c.l, got)
 		}
+	}
+}
+
+func TestCopyLocalFile(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "a.md")
+	if err := os.WriteFile(name, []byte("# A\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	size := int64(-1)
+	if err := copyLocalFile(context.Background(), &out, name, func(n int64) { size = n }); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "# A\n" || size != 4 {
+		t.Errorf("copied %q, size %d", out.String(), size)
+	}
+	if err := copyLocalFile(context.Background(), &out, dir, func(int64) {}); err == nil {
+		t.Error("copied a directory")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := copyLocalFile(ctx, &out, name, func(int64) {}); err == nil {
+		t.Error("copied after being cancelled")
 	}
 }

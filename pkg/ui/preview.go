@@ -85,7 +85,9 @@ type hoverPreview struct {
 	lastX, lastY float64
 	link         link
 	data         []byte
-	grown        bool
+	// pointing is the rectangle of the anchor it points at.
+	pointing gdk.Rectangle
+	grown    bool
 	// engaged is set once the pointer has been on it. It then stays, for reading, until
 	// a click or a key, or until the pointer rests on another link.
 	engaged bool
@@ -401,7 +403,7 @@ func (hv *hoverer) pop(hp *hoverPreview, content gtk.IWidget, caption string, op
 	if err != nil {
 		return
 	}
-	hp.popover = popover
+	hp.popover, hp.pointing = popover, rect
 	addClass(popover, "ttt-hover-preview")
 	popover.SetModal(false)
 	popover.SetPointingTo(rect)
@@ -457,6 +459,13 @@ func (hv *hoverer) pop(hp *hoverPreview, content gtk.IWidget, caption string, op
 	})
 	events.Connect("button-press-event", func(_ interface{}, ev *gdk.Event) bool {
 		b := gdk.EventButtonNewFromEvent(ev)
+		if b.Button() == gdk.BUTTON_SECONDARY && b.Type() == gdk.EVENT_BUTTON_PRESS && hp.link.file != "" {
+			// A right click saves the file: the preview stays while the menu's open.
+			hv.keep()
+			hp.engaged = true
+			hv.win.popupSaveMenu(ev, hp.link.host, hp.link.file, hv.hide)
+			return true
+		}
 		if b.Button() != gdk.BUTTON_PRIMARY {
 			return false
 		}
@@ -652,9 +661,11 @@ func (hv *hoverer) onMotion(hp *hoverPreview, ev *gdk.EventMotion) {
 // pinnedEdge returns the edge of a preview facing what it points at, which resizing
 // leaves where it is: the top of one below a link, or the side of one beside the shelf.
 func (hv *hoverer) pinnedEdge(hp *hoverPreview) int {
+	// Not the popover's own rectangle: gtk.Popover.GetPointingTo gives GTK no rectangle
+	// to fill in.
 	x, y, err := hp.events.TranslateCoordinates(hv.anchor, 0, 0)
-	rect, ok := hp.popover.GetPointingTo()
-	if err != nil || !ok {
+	rect := hp.pointing
+	if err != nil {
 		return edgeTop
 	}
 	switch hv.position() {

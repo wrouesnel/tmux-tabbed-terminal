@@ -84,7 +84,8 @@ or split the window to watch several sessions side by side.
   stays for reading, with the wheel scrolling text, until a click, a key
   or another link's preview puts it away; a click on the terminal that puts it away does
   only that. Drag its edges to resize it. Click the preview to open the file: an image or
-  markdown in the preview pane, and HTML as a double-click would. That works with the
+  markdown in the preview pane, and HTML as a double-click would; right-click it to Save
+  the file, or Save As…. That works with the
   mouse alone even when the program in the pane uses the mouse, such as a coding agent,
   which then has the right-click. Remote files are read over the host's ssh connection;
   images over 32 MiB are skipped, and only the first 64 KiB of a markdown or HTML file is
@@ -101,7 +102,8 @@ or split the window to watch several sessions side by side.
   shelf, which stays for reading and opens the file when clicked. Click a file
   to preview it in the split, as a double-click on its path would, or drag it out to open
   it in a window of its own; right-click for Preview in Split, Preview in New Window, Open
-  With Default Application (for a local file), Copy Path and Remove From Shelf. Local files are read again when they change. The title bar's shelf button,
+  With Default Application (for a local file), Save, Save As…, Copy Path and Remove From
+  Shelf. Local files are read again when they change. The title bar's shelf button,
   or Ctrl+Shift+I, shows and hides it. When it shows is set in Preferences, or with
   `shelf.show` in the configuration file, and kept: `new-files`, the default, pops it up
   when the session mentions a new file, and shows it for sessions with files and not for
@@ -130,7 +132,10 @@ or split the window to watch several sessions side by side.
   kqueue or ReadDirectoryChangesW, and others are checked every two seconds. The next
   file previewed replaces it. Move to New Window, in the preview's header, gives it a
   window of its own, beside the terminal's. Links to other markdown files and images open
-  in the preview, with a Back button; web links open in the browser. Files over 32 MiB
+  in the preview, with a Back button; web links open in the browser. Right-click the
+  preview for Save, which copies the file into your Downloads folder (downloading it from
+  a remote host), and Save As…, which asks where; markdown's menu also has Copy and
+  Select All. Files over 32 MiB
   aren't shown. On Windows, only files on remote hosts can be previewed, hovered or put
   on the shelf so far, as with other links to paths.
 * **Clipboard.** Text copied in tmux lands on the desktop clipboard, from this machine and

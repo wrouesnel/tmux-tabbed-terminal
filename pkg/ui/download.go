@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gotk3/gotk3/gdk"
 	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
 	"github.com/gotk3/gotk3/pango"
@@ -77,13 +79,29 @@ func downloadName(remotePath string) string {
 // through the host's ssh connection, and says so in the download toast. Only regular files
 // are copied.
 func (w *Window) downloadLink(l link) {
-	w.downloadLinkTo(l, "")
+	if l.downloadable() {
+		w.saveFileTo(l.host, l.file, "")
+	}
 }
 
 // downloadLinkAs asks where to save the file a link on another host names, starting in
 // the Downloads folder with its name, and downloads it there.
 func (w *Window) downloadLinkAs(l link) {
-	if !l.downloadable() {
+	if l.downloadable() {
+		w.saveFileAs(l.host, l.file)
+	}
+}
+
+// saveFile saves a file on a host into the Downloads folder: downloaded from another
+// host, or copied from this one.
+func (w *Window) saveFile(host, file string) {
+	w.saveFileTo(host, file, "")
+}
+
+// saveFileAs asks where to save a file on a host, starting in the Downloads folder with
+// its name, and saves it there.
+func (w *Window) saveFileAs(host, file string) {
+	if host == "" || file == "" {
 		return
 	}
 	dlg, err := gtk.FileChooserNativeDialogNew("Save As", w.window, gtk.FILE_CHOOSER_ACTION_SAVE,
@@ -92,7 +110,7 @@ func (w *Window) downloadLinkAs(l link) {
 		return
 	}
 	dlg.SetDoOverwriteConfirmation(true)
-	dlg.SetCurrentName(downloadName(l.file))
+	dlg.SetCurrentName(downloadName(file))
 	dir := downloadsDir()
 	if !isDir(dir) {
 		dir, _ = os.UserHomeDir()
@@ -104,26 +122,67 @@ func (w *Window) downloadLinkAs(l link) {
 	if response != int(gtk.RESPONSE_ACCEPT) || dest == "" {
 		return
 	}
-	w.downloadLinkTo(l, dest)
+	w.saveFileTo(host, file, dest)
 }
 
-// downloadLinkTo downloads the file a link on another host names to dest, replacing what's
-// there, or into the Downloads folder under a name no file has yet if dest is empty.
-func (w *Window) downloadLinkTo(l link, dest string) {
-	h := w.app.host(l.host)
-	if !l.downloadable() || h == nil || h.client.SSH == nil {
+// copyLocalFile copies a regular file here to w, telling size its size first.
+func copyLocalFile(ctx context.Context, w io.Writer, name string, size func(int64)) error {
+	f, err := os.Open(name) //nolint:gosec // a file the user chose to save
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file", name)
+	}
+	size(fi.Size())
+	_, err = io.Copy(w, readerContext{ctx, f})
+	return err
+}
+
+// readerContext reads from r until ctx is done.
+type readerContext struct {
+	ctx context.Context //nolint:containedctx // a reader for one copy
+	r   io.Reader
+}
+
+func (r readerContext) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
+// saveFileTo saves a file on a host to dest, replacing what's there, or into the
+// Downloads folder under a name no file has yet if dest is empty. A file on another host
+// is downloaded through its ssh connection; one here is copied. Only regular files are
+// saved.
+func (w *Window) saveFileTo(host, file, dest string) {
+	if host == "" || file == "" {
 		return
 	}
-	name, dir := downloadName(l.file), downloadsDir()
+	copyFile := copyLocalFile
+	if host != LocalHost {
+		h := w.app.host(host)
+		if h == nil || h.client.SSH == nil {
+			return
+		}
+		copyFile = h.client.SSH.CopyFileSized
+	}
+	name, dir := downloadName(file), downloadsDir()
 	if dest != "" {
 		name, dir = filepath.Base(dest), filepath.Dir(dest)
 	}
-	log := w.app.log.With(zap.String("host", l.host), zap.String("file", l.file))
+	log := w.app.log.With(zap.String("host", host), zap.String("file", file))
 
 	// Downloads can take longer than other commands, so they run until the application
 	// stops, or they're cancelled, rather than for the usual command timeout.
 	ctx, cancel := context.WithCancel(w.app.ctx)
-	d := newDownload(name, l.host, cancel)
+	d := newDownload(name, host, cancel)
 	list := w.app.downloadList
 	list.add(d)
 	go func() {
@@ -137,7 +196,7 @@ func (w *Window) downloadLinkTo(l link, dest string) {
 				return "", err
 			}
 			defer os.Remove(tmp.Name())
-			copyErr := h.client.SSH.CopyFileSized(ctx, countingWriter{w: tmp, n: &d.received}, l.file, d.total.Store)
+			copyErr := copyFile(ctx, countingWriter{w: tmp, n: &d.received}, file, d.total.Store)
 			if err := tmp.Close(); copyErr == nil {
 				copyErr = err
 			}
@@ -260,4 +319,40 @@ func (d *downloadBar) showFolder() {
 	if err := gtkx.ShowURI(&d.w.window.Window, uri); err != nil {
 		d.w.showError("Could not open the folder", err.Error())
 	}
+}
+
+// addSaveItems adds the items that save a file on a host to a menu: into the Downloads
+// folder, and to a place asked for. chosen, if set, is called first when one's chosen.
+func (w *Window) addSaveItems(shell *gtk.MenuShell, host, file string, chosen func()) {
+	for _, item := range []struct {
+		label string
+		save  func(host, file string)
+	}{{"Save", w.saveFile}, {"Save As…", w.saveFileAs}} {
+		mi, err := gtk.MenuItemNewWithLabel(item.label)
+		if err != nil {
+			continue
+		}
+		save := item.save
+		mi.Connect("activate", func() {
+			if chosen != nil {
+				chosen()
+			}
+			save(host, file)
+		})
+		mi.Show()
+		shell.Append(mi)
+	}
+}
+
+// popupSaveMenu opens a menu at the pointer, for a click, of the items that save a file
+// on a host.
+func (w *Window) popupSaveMenu(ev *gdk.Event, host, file string, chosen func()) {
+	menu, err := gtk.MenuNew()
+	if err != nil {
+		return
+	}
+	w.addSaveItems(&menu.MenuShell, host, file, chosen)
+	// The menu's item is activated after it's deactivated, so it goes once that's done.
+	menu.Connect("deactivate", func() { glib.IdleAdd(menu.Destroy) })
+	menu.PopupAtPointer(ev)
 }

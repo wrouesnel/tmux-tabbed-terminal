@@ -171,6 +171,25 @@ func newFilePreview(p *Pane) *filePreview {
 	})
 	f.image.SetCanFocus(false)
 	f.imageScroller.SetCanFocus(true)
+	// A right click on the image, or the markdown's menu, saves the file shown.
+	f.imageScroller.AddEvents(int(gdk.BUTTON_PRESS_MASK))
+	f.imageScroller.Connect("button-press-event", func(_ interface{}, ev *gdk.Event) bool {
+		b := gdk.EventButtonNewFromEvent(ev)
+		if b.Type() != gdk.EVENT_BUTTON_PRESS || b.Button() != gdk.BUTTON_SECONDARY || f.file == "" {
+			return false
+		}
+		p.win.setActivePane(p)
+		p.win.popupSaveMenu(ev, f.host, f.file, nil)
+		return true
+	})
+	f.md.view.Connect("button-press-event", func(_ interface{}, ev *gdk.Event) bool {
+		b := gdk.EventButtonNewFromEvent(ev)
+		if b.Type() != gdk.EVENT_BUTTON_PRESS || b.Button() != gdk.BUTTON_SECONDARY || f.file == "" {
+			return false
+		}
+		f.popupTextMenu(ev)
+		return true
+	})
 
 	f.root.PackStart(bar, false, false, 0)
 	f.root.PackStart(f.stack, true, true, 0)
@@ -180,6 +199,35 @@ func newFilePreview(p *Pane) *filePreview {
 		return true
 	})
 	return f
+}
+
+// popupTextMenu opens the markdown's menu at the pointer, for a click: in place of the
+// text view's own, which edits, it copies the text and saves the file.
+func (f *filePreview) popupTextMenu(ev *gdk.Event) {
+	w := f.pane.win
+	w.setActivePane(f.pane)
+	menu, err := gtk.MenuNew()
+	if err != nil {
+		return
+	}
+	add := func(label string, enabled bool, fn func()) {
+		mi, _ := gtk.MenuItemNewWithLabel(label)
+		mi.SetSensitive(enabled)
+		mi.Connect("activate", fn)
+		mi.Show()
+		menu.Append(mi)
+	}
+	add("Copy", f.hasSelection(), f.copySelection)
+	add("Select All", true, func() {
+		start, end := f.md.buf.GetBounds()
+		f.md.buf.SelectRange(start, end)
+	})
+	sep, _ := gtk.SeparatorMenuItemNew()
+	sep.Show()
+	menu.Append(sep)
+	w.addSaveItems(&menu.MenuShell, f.host, f.file, nil)
+	menu.Connect("deactivate", func() { glib.IdleAdd(menu.Destroy) })
+	menu.PopupAtPointer(ev)
 }
 
 // title is the file's name, for the pane header.

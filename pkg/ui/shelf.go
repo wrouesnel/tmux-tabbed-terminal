@@ -1008,11 +1008,15 @@ func (s *shelf) popup(it *shelfItem, ev *gdk.EventButton) bool {
 	if it.host == LocalHost && it.kind != shelfHTML {
 		open.AppendItem(item("Open With Default Application", "win.shelf-open-default"))
 	}
+	save := glib.MenuNew()
+	save.AppendItem(item("Save", "win.shelf-save"))
+	save.AppendItem(item("Save As…", "win.shelf-save-as"))
 	edit := glib.MenuNew()
 	edit.AppendItem(item("Copy Path", "win.shelf-copy-path"))
 	edit.AppendItem(item("Remove From Shelf", "win.shelf-remove"))
 	menu := glib.MenuNew()
 	menu.AppendSectionWithoutLabel(&open.MenuModel)
+	menu.AppendSectionWithoutLabel(&save.MenuModel)
 	menu.AppendSectionWithoutLabel(&edit.MenuModel)
 	popover, err := gtk.PopoverNewFromModel(s.list, &menu.MenuModel)
 	if err != nil {
@@ -1042,6 +1046,8 @@ func (s *shelf) installActions(m glib.IActionMap) {
 	on("shelf-open", s.open)
 	on("shelf-open-window", func(it *shelfItem) { s.openInWindow(it, 0, 0, false) })
 	on("shelf-open-default", func(it *shelfItem) { s.w.openLink(it.link().uri) })
+	on("shelf-save", func(it *shelfItem) { s.w.saveFile(it.host, it.file) })
+	on("shelf-save-as", func(it *shelfItem) { s.w.saveFileAs(it.host, it.file) })
 	on("shelf-copy-path", func(it *shelfItem) {
 		if clip, err := gtk.ClipboardGet(gdk.SELECTION_CLIPBOARD); err == nil {
 			clip.SetText(it.file)
