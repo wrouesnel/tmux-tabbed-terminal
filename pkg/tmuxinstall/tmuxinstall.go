@@ -17,7 +17,7 @@ import (
 )
 
 // Release is the release of the resumable build installed as a static binary.
-const Release = "3.8-r1"
+const Release = "3.8-r2"
 
 // Project is where the resumable build is published, and says how to install it by hand
 // and take it out again.
@@ -223,6 +223,11 @@ func staticPlan(arch, sudo string) Plan {
 		{"sha256sum --check --ignore-missing SHA256SUMS", ""},
 		{"gunzip " + file, ""},
 		{sudo + "install -m 755 " + strings.TrimSuffix(file, ".gz") + " /usr/local/bin/tmux", ""},
+		// The packages ship this, so systemd-tmpfiles doesn't age the servers' sockets out
+		// of a /tmp that persists. A file already there is the host's own, and kept.
+		{"[ -e /etc/tmpfiles.d/tmux.conf ] || { " + sudo + "mkdir -p /etc/tmpfiles.d && " +
+			"echo 'x /tmp/tmux-*' | " + sudo + "tee /etc/tmpfiles.d/tmux.conf >/dev/null; }",
+			"keep tmux's sockets from being cleaned out of /tmp, in /etc/tmpfiles.d/tmux.conf"},
 	})
 }
 
