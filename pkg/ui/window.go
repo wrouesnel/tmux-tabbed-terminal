@@ -1060,21 +1060,28 @@ func (w *Window) refresh() {
 	if w.status != "" {
 		subtitle = w.status
 	}
-	if attention := w.app.attentionTitle(); attention != "" {
-		// The session's name moves to the subtitle, which keeps the start of its own.
-		if subtitle == "" {
-			subtitle = title
-		} else {
-			subtitle = title + " · " + subtitle
-		}
-		title = attention
-	}
-	setClass(w.header, "ttt-attention-title", w.app.attentionTitle() != "")
+	attention := w.app.attentionTitle()
+	windowTitle, subtitle := withAttention(title, subtitle, attention)
+	setClass(w.header, "ttt-attention-title", attention != "")
 	w.header.SetTitle(title)
 	w.header.SetSubtitle(subtitle)
-	w.window.SetTitle(title)
+	w.window.SetTitle(windowTitle)
 	w.updateActionState()
 	w.shelf.sync()
+}
+
+// withAttention adds what attentionTitle says, if anything, to a window's titles: it
+// returns the title for the window, as taskbars and window lists show it, and the title
+// bar's subtitle. The title keeps naming what the window shows, first, so windows can be
+// told apart; how many sessions need attention follows it there, and leads the subtitle.
+func withAttention(title, subtitle, attention string) (string, string) {
+	if attention == "" {
+		return title, subtitle
+	}
+	if subtitle == "" {
+		return title + " · " + attention, attention
+	}
+	return title + " · " + attention, attention + " · " + subtitle
 }
 
 // shownSessions returns the sessions shown in the window's panes, and the one in the

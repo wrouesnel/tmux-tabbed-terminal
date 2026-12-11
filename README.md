@@ -178,7 +178,8 @@ or split the window to watch several sessions side by side.
 * **Attention.** A program in a session, on any host, can ask for you, as Claude Code does
   when it wants permission or an answer. The session is listed under **Needs attention**
   at the top of the list, in the theme's warning color, with what it asks; the title bar
-  says how many sessions need attention, and the session's pane header says so too, with
+  says how many sessions need attention, after the window's session, so taskbars and
+  window lists can still tell windows apart, and the session's pane header says so too, with
   a ✕ to dismiss it. Clicking a session that needs attention goes to where it's already
   open, in another pane, on another page or in another window, rather than opening it in
   the focused pane, and selects the tmux window that asked. Typing in the session takes

@@ -130,3 +130,18 @@ func TestAttentionSubtitle(t *testing.T) {
 		t.Errorf("one host: got %q", got)
 	}
 }
+
+// TestWithAttention checks a window's title keeps naming its session while sessions need
+// attention, so taskbars and window lists can tell windows apart.
+func TestWithAttention(t *testing.T) {
+	for _, c := range []struct{ title, subtitle, attention, window, sub string }{
+		{"build", "vim", "", "build", "vim"},
+		{"build", "vim", "2 sessions need attention", "build · 2 sessions need attention", "2 sessions need attention · vim"},
+		{"build", "", "1 session needs attention", "build · 1 session needs attention", "1 session needs attention"},
+	} {
+		window, sub := withAttention(c.title, c.subtitle, c.attention)
+		if window != c.window || sub != c.sub {
+			t.Errorf("%+v: got %q, %q", c, window, sub)
+		}
+	}
+}

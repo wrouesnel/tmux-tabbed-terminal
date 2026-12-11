@@ -201,7 +201,7 @@ row:selected .ttt-busy-dot, row:selected .ttt-unseen-dot {
 	font-size: smaller;
 	font-weight: bold;
 }
-.ttt-attention-title .title {
+.ttt-attention-title .subtitle {
 	color: @warning_color;
 }
 .ttt-pane-header {
