@@ -16,3 +16,18 @@ func TestParseResumable(t *testing.T) {
 		}
 	}
 }
+
+func TestParseAdoption(t *testing.T) {
+	for out, want := range map[string]Adoption{
+		"ok 3 7 direct exact\n":                               {OK: true, Sessions: 3, Panes: 7},
+		"ok 1 1 helper lossy":                                 {OK: true, Sessions: 1, Panes: 1, Helper: true, Lossy: true},
+		"error kernel-too-old Linux 5.6 or later is needed\n": {Code: "kernel-too-old", Message: "Linux 5.6 or later is needed"},
+		"":                        {},
+		"ok x 1 direct exact":     {},
+		"usage: tmux [-2CDlNuVv]": {},
+	} {
+		if got := ParseAdoption(out); got != want {
+			t.Errorf("%q: got %+v, want %+v", out, got, want)
+		}
+	}
+}

@@ -48,6 +48,9 @@ const (
 	// Static installs the static binary in /usr/local/bin, ahead of the distribution's
 	// tmux.
 	Static
+	// Adopt installs nothing: it switches the running server to the resumable build
+	// already installed.
+	Adopt
 )
 
 // ubuntuReleases and fedoraReleases are the releases the packages are built for, and
@@ -142,6 +145,10 @@ type Plan struct {
 	Commands []string
 	// Script runs them, as a POSIX shell script.
 	Script string
+
+	steps []step
+	// done and note are said once the script succeeds.
+	done, note string
 }
 
 // Choose works out how to install the resumable build on a host: its package, where
@@ -190,7 +197,13 @@ func steps(cmds ...string) []step {
 // newPlan makes a plan of steps, ending with checking tmux is now the resumable build.
 func newPlan(method Method, source string, s []step) Plan {
 	s = append(s, step{checkCommand, "check tmux is now the resumable build"})
-	p := Plan{Method: method, Source: source, Script: script(s)}
+	return Plan{Method: method, Source: source, done: "The resumable build of tmux is installed.", note: installedNote}.
+		withSteps(s)
+}
+
+// withSteps returns the plan with steps, as its script and commands.
+func (p Plan) withSteps(s []step) Plan {
+	p.steps, p.Script, p.Commands = s, script(s), nil
 	for _, st := range s {
 		switch st.show {
 		case "-":
@@ -201,6 +214,52 @@ func newPlan(method Method, source string, s []step) Plan {
 		}
 	}
 	return p
+}
+
+// WithAdopt returns an install plan that then makes the running tmux server, which
+// tmuxArgv runs commands against, the resumable build, with adopt-server, keeping its
+// sessions and the programs running in them.
+func WithAdopt(p Plan, tmuxArgv []string) Plan {
+	p = p.withSteps(append(slices.Clone(p.steps), adoptStep(tmuxArgv, "tmux", false)))
+	p.note = adoptedNote
+	return p
+}
+
+// AdoptPlan makes the running tmux server, which tmuxArgv runs commands against, the
+// resumable build, with adopt-server, where the resumable build is installed already.
+func AdoptPlan(tmuxArgv []string) Plan {
+	p := Plan{Method: Adopt, Source: "the resumable build of tmux installed here"}.
+		withSteps([]step{adoptStep(tmuxArgv, "", true)})
+	p.done = "This tmux server is now the resumable build: its sessions survive a crash."
+	return p
+}
+
+// adoptStep runs adopt-server with tmuxArgv, but with binary in place of its first word
+// unless that's "". Should it stop partway, once the old server's stopped, it starts
+// the server again, which takes up the sessions it saved. Should it refuse, changing
+// nothing, the step fails if must is set.
+func adoptStep(tmuxArgv []string, binary string, must bool) step {
+	argv := slices.Clone(tmuxArgv)
+	if binary != "" {
+		argv[0] = binary
+	}
+	quoted := make([]string, len(argv))
+	for i, a := range argv {
+		quoted[i] = quote(a)
+	}
+	t := strings.Join(quoted, " ")
+	refused := ""
+	if must {
+		refused = " exit 1;"
+	}
+	return step{
+		"rc=0; " + t + " adopt-server || rc=$?; case $rc in " +
+			"0) ;; " +
+			`1) echo "The running tmux server wasn't switched, and goes on as it was: see above for why." >&2;` + refused + ` ;; ` +
+			`*) echo "Switching stopped partway: starting the server again, which takes up its sessions." >&2; ` +
+			t + " start-server; exit 1 ;; esac",
+		"switch the running tmux server to the resumable build, keeping its sessions running: " + t + " adopt-server",
+	}
 }
 
 // staticPlan downloads the static binary for arch, checks it against its signed
@@ -267,12 +326,15 @@ func Argv(p Plan) []string {
 	// The script runs in a shell of its own: in the condition of an if, set -e would be
 	// ignored.
 	wrapped := `if sh -c "$(echo ` + base64.StdEncoding.EncodeToString([]byte(p.Script)) + ` | base64 -d)"` + "\n" +
-		"then printf '\\n\\033[1;32mThe resumable build of tmux is installed.\\033[0m\\n'\n" +
-		"printf '%s\\n' " + quote(installedNote) + "\n" +
-		"else printf '\\n\\033[1;31mThe install failed.\\033[0m See above for why.\\n'\nfi\n" +
+		"then printf '\\n\\033[1;32m%s\\033[0m\\n' " + quote(p.done) + "\n" +
+		"printf '%s\\n' " + quote(p.note) + "\n" +
+		"else printf '\\n\\033[1;31mIt failed.\\033[0m See above for why.\\n'\nfi\n" +
 		"printf '\\nPress Enter to close. '\nread _ || true\n"
 	return []string{"sh", "-c", `eval "$(echo ` + base64.StdEncoding.EncodeToString([]byte(wrapped)) + ` | base64 -d)"`}
 }
+
+// adoptedNote says what installing changes, once the running server's switched too.
+const adoptedNote = "tmux servers started from now on survive a crash too."
 
 // installedNote says what installing changes.
 const installedNote = "The tmux server already running here is the old one: its sessions go on, " +

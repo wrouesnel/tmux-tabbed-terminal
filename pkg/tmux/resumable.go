@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"context"
+	"strconv"
 	"strings"
 )
 
@@ -74,4 +75,54 @@ func (c *Client) NewCommandSession(ctx context.Context, name string, argv []stri
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
+}
+
+// Adoption says whether the installed tmux can make the server resumable in place, with
+// adopt-server, keeping its sessions and the programs running in them.
+type Adoption struct {
+	// OK is set when it can, with the server's sessions and panes.
+	OK              bool
+	Sessions, Panes int
+	// Helper is set when it needs a privileged helper, which sudo runs, asking for a
+	// password, as where only root can take another process's files.
+	Helper bool
+	// Lossy is set for servers before tmux 3.4, which can't be paused: output written
+	// while it's moved can be lost.
+	Lossy bool
+	// Code and Message say why it can't, when the installed tmux has adopt-server, such
+	// as "kernel-too-old". Both are empty when it hasn't.
+	Code, Message string
+}
+
+// ParseAdoption parses what adopt-server -n prints: "ok <sessions> <panes> <direct|helper>
+// <exact|lossy>" or "error <code> <message>".
+func ParseAdoption(out string) Adoption {
+	line, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	f := strings.Fields(line)
+	switch {
+	case len(f) >= 5 && f[0] == "ok": //nolint:mnd // ok and four words
+		var a Adoption
+		var err1, err2 error
+		a.Sessions, err1 = strconv.Atoi(f[1])
+		a.Panes, err2 = strconv.Atoi(f[2])
+		if err1 != nil || err2 != nil {
+			return Adoption{}
+		}
+		a.OK, a.Helper, a.Lossy = true, f[3] == "helper", f[4] == "lossy"
+		return a
+	case len(f) >= 2 && f[0] == "error":
+		return Adoption{Code: f[1], Message: strings.Join(f[2:], " ")}
+	}
+	return Adoption{}
+}
+
+// CheckAdoption asks the installed tmux, with adopt-server -n, whether it can make the
+// server resumable in place. Its exit status is ignored, as it says why it can't.
+func (c *Client) CheckAdoption(ctx context.Context) (Adoption, error) {
+	inner := append([]string{"sh", "-c", `"$0" "$@" 2>/dev/null || :`}, c.PathArgv("adopt-server", "-n")...)
+	out, err := c.runArgv(ctx, nil, inner, []string{"adopt-server", "-n"})
+	if err != nil {
+		return Adoption{}, err
+	}
+	return ParseAdoption(out), nil
 }

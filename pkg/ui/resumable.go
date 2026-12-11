@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gotk3/gotk3/gtk"
 
@@ -24,7 +25,14 @@ type hostResumable struct {
 	// may have been replaced, so it's asked again once it has sessions. What it said
 	// last is kept meanwhile, to start it again if it was resumable.
 	recheck bool
+	// recheckUntil is when to stop asking again at every poll, until the server's
+	// resumable: it's being switched to the resumable build.
+	recheckUntil time.Time
 }
+
+// adoptRecheck is how long a host's asked at every poll whether its server's resumable
+// once it's being switched: long enough for sudo to ask for a password.
+const adoptRecheck = 5 * time.Minute
 
 // wasActive reports whether the host's server, when last asked, survived a crash.
 func (r *hostResumable) wasActive() bool {
@@ -55,12 +63,16 @@ func (a *App) noticeResumable(h *Host, snap *tmux.Snapshot, err error) {
 		}
 		return
 	}
-	if old != nil && !old.recheck {
+	if old != nil && !old.recheck && (old.status.Active || time.Now().After(old.recheckUntil)) {
 		return
 	}
 	r := &hostResumable{}
 	if old != nil {
-		r.notNow = old.notNow
+		r.notNow, r.recheckUntil = old.notNow, old.recheckUntil
+		if !old.checked && !old.recheck {
+			// Still being asked.
+			return
+		}
 	}
 	a.resumable[h.Name] = r
 	runAsync(a, h.client.ServerResumable, func(status tmux.Resumable, err error) {
@@ -109,9 +121,10 @@ func newResumableBar(p *Pane) *gtk.InfoBar {
 	p.resumableLabel.SetLineWrap(true)
 	content, _ := bar.GetContentArea()
 	content.PackStart(p.resumableLabel, true, true, 0)
-	p.resumableInstall, _ = gtk.ButtonNewWithMnemonic("_Install…")
+	p.resumableInstall, _ = gtk.ButtonNewWithMnemonic("_Make Resumable…")
 	bar.AddActionWidget(p.resumableInstall, gtk.RESPONSE_ACCEPT)
-	p.resumableInstall.SetTooltipText("Install the resumable build of tmux on this host")
+	p.resumableInstall.SetTooltipText("Install the resumable build of tmux on this host, " +
+		"and switch its running server to it, keeping its sessions running")
 	bar.AddButton("_Not Now", gtk.RESPONSE_CANCEL)
 	bar.AddButton("_Don't Warn Again", gtk.RESPONSE_REJECT)
 	bar.Connect("response", func(_ *gtk.InfoBar, response gtk.ResponseType) {
@@ -185,39 +198,66 @@ func (p *Pane) showResumableWarning(host string) {
 // installSessionName is the name of the session the resumable build is installed in.
 const installSessionName = "install-resumable-tmux"
 
-// offerTmuxInstall asks a host what it runs, then offers to install the resumable build
-// of tmux there, saying how, and does it in a new session shown in the pane, where sudo
-// can ask for a password.
+// offerTmuxInstall makes a host's tmux server the resumable build. Where the build's
+// installed, it offers to switch the running server to it; else it asks the host what it
+// runs, then offers to install it, saying how, and to switch the running server once it
+// is. Either runs in a new session shown in the pane, where sudo can ask for a password.
 func (w *Window) offerTmuxInstall(p *Pane, hostName string) {
 	h := w.app.host(hostName)
 	if h == nil {
 		return
 	}
-	runAsync(w.app, func(ctx context.Context) (tmuxinstall.Host, error) {
-		return tmuxinstall.Probe(ctx, tmuxinstall.Runner(hostRunner(h)))
-	}, func(host tmuxinstall.Host, err error) {
+	type found struct {
+		host     tmuxinstall.Host
+		adoption tmux.Adoption
+	}
+	runAsync(w.app, func(ctx context.Context) (found, error) {
+		adoption, err := h.client.CheckAdoption(ctx)
+		if err != nil || adoption.OK || adoption.Code != "" {
+			return found{adoption: adoption}, err
+		}
+		host, err := tmuxinstall.Probe(ctx, tmuxinstall.Runner(hostRunner(h)))
+		return found{host: host}, err
+	}, func(f found, err error) {
+		title := "Could not make tmux resumable on " + hostName
 		if err != nil {
-			w.showError("Could not install tmux on "+hostName, err.Error())
+			w.showError(title, err.Error())
 			return
 		}
-		plan := tmuxinstall.Choose(host)
-		if plan.Method == tmuxinstall.Unsupported {
-			w.showInfo("The resumable build of tmux can't be installed on "+hostName,
-				"It's built for Linux on x86-64 and ARM64. "+tmuxinstall.Project+" says how to build it.")
+		var plan tmuxinstall.Plan
+		switch {
+		case f.adoption.OK:
+			if !w.confirmAdopt(hostName, f.adoption) {
+				return
+			}
+			plan = tmuxinstall.AdoptPlan(h.client.PathArgv())
+		case f.adoption.Code == "already-resumable":
+			w.app.recheckResumable(hostName, 0)
 			return
-		}
-		if w.confirmTmuxInstall(hostName, plan) != gtk.RESPONSE_ACCEPT {
+		case f.adoption.Code != "":
+			w.showInfo(title, adoptionRefusal(f.adoption))
 			return
+		default:
+			plan = tmuxinstall.Choose(f.host)
+			if plan.Method == tmuxinstall.Unsupported {
+				w.showInfo("The resumable build of tmux can't be installed on "+hostName,
+					"It's built for Linux on x86-64 and ARM64. "+tmuxinstall.Project+" says how to build it.")
+				return
+			}
+			install, adopt := w.confirmTmuxInstall(hostName, plan)
+			if !install {
+				return
+			}
+			if adopt {
+				plan = tmuxinstall.WithAdopt(plan, h.client.PathArgv())
+			}
 		}
-		if r := w.app.resumable[hostName]; r != nil {
-			r.notNow = true
-		}
-		w.app.refreshAll()
+		w.app.recheckResumable(hostName, adoptRecheck)
 		runAsync(w.app, func(ctx context.Context) (string, error) {
 			return h.client.NewCommandSession(ctx, installSessionName, tmuxinstall.Argv(plan))
 		}, func(id string, err error) {
 			if err != nil {
-				w.showError("Could not install tmux on "+hostName, err.Error())
+				w.showError(title, err.Error())
 				return
 			}
 			if p.closed {
@@ -230,9 +270,75 @@ func (w *Window) offerTmuxInstall(p *Pane, hostName string) {
 	})
 }
 
+// recheckResumable puts off a host's warning that its server doesn't survive a crash,
+// and asks it again at every poll, for up to d, whether it does.
+func (a *App) recheckResumable(hostName string, d time.Duration) {
+	if r := a.resumable[hostName]; r != nil {
+		r.notNow, r.recheck, r.recheckUntil = true, true, time.Now().Add(d)
+	}
+	a.refreshAll()
+	if h := a.host(hostName); h != nil {
+		h.requestPoll()
+	}
+}
+
+// adoptionRefusal says why the installed resumable build can't switch a server.
+func adoptionRefusal(a tmux.Adoption) string {
+	why := map[string]string{
+		"kernel-too-old":     "Its Linux is too old to hand a server's terminals over: it needs Linux 5.6 or later.",
+		"version-too-old":    "Its server is tmux before 3.2, which can't be switched.",
+		"other-user":         "Its server is another user's.",
+		"helper-unavailable": "Only root can take over its server's terminals here, and there's no sudo to ask.",
+	}[a.Code]
+	if why == "" {
+		why = "It says: " + a.Message
+	}
+	return why + "\n\nEnding its sessions, or running tmux kill-server there, and starting tmux again " +
+		"starts the resumable build."
+}
+
+// confirmAdopt asks whether to switch a host's running tmux server to the resumable
+// build installed there.
+func (w *Window) confirmAdopt(hostName string, a tmux.Adoption) bool {
+	where := "on " + hostName
+	if hostName == LocalHost {
+		where = "on this computer"
+	}
+	text := "Its " + plural(a.Sessions, "session", "sessions") + " and " + plural(a.Panes, "pane", "panes") +
+		" move to the resumable build, with the programs running in them: nothing is restarted, and " +
+		"panes here reconnect by themselves. It runs in a new session"
+	if a.Helper {
+		text += ", where sudo asks for your password: only root can take over the server's terminals here"
+	}
+	text += ".\n\nKey bindings added since the server started are dropped, as it reads its " +
+		"configuration files again."
+	if a.Lossy {
+		text += " This server is tmux 3.2 or 3.3, which can't be paused: output written in the second " +
+			"it's moved can be lost."
+	}
+	dlg := gtk.MessageDialogNew(w.window, gtk.DIALOG_MODAL|gtk.DIALOG_DESTROY_WITH_PARENT,
+		gtk.MESSAGE_QUESTION, gtk.BUTTONS_NONE, "%s", "Switch the tmux server "+where+" to the resumable build?")
+	defer dlg.Destroy()
+	dlg.FormatSecondaryText("%s", text)
+	_, _ = dlg.AddButton("_Cancel", gtk.RESPONSE_CANCEL)
+	if btn, err := dlg.AddButton("_Switch", gtk.RESPONSE_ACCEPT); err == nil {
+		addClass(btn, "suggested-action")
+	}
+	dlg.SetDefaultResponse(gtk.RESPONSE_ACCEPT)
+	return dlg.Run() == gtk.RESPONSE_ACCEPT
+}
+
+// plural says n things.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
 // confirmTmuxInstall asks whether to install the resumable build of tmux on a host as
-// a plan says.
-func (w *Window) confirmTmuxInstall(hostName string, plan tmuxinstall.Plan) gtk.ResponseType {
+// a plan says, and whether to switch the running server to it then.
+func (w *Window) confirmTmuxInstall(hostName string, plan tmuxinstall.Plan) (install, adopt bool) {
 	where := "on " + hostName
 	if hostName == LocalHost {
 		where = "on this computer"
@@ -249,12 +355,23 @@ func (w *Window) confirmTmuxInstall(hostName string, plan tmuxinstall.Plan) gtk.
 	defer dlg.Destroy()
 	dlg.FormatSecondaryMarkup("%s", "It comes from "+html.EscapeString(plan.Source)+
 		". These run in a new session"+sudoNote+":\n<tt>"+html.EscapeString(commands)+
-		"</tt>\n\nThe tmux server running now keeps its sessions, and stays the old build until "+
-		"it's started again: servers started after the install survive a crash.")
+		"</tt>\n\nServers started after the install survive a crash. The one running now can be "+
+		"switched to it too, keeping its sessions and the programs in them running. Until it is, "+
+		"or it's started again, it stays the old build, and if that's before tmux 3.6, "+
+		"<tt>tmux attach</tt> there can't attach to it.")
+	adoptCheck, _ := gtk.CheckButtonNewWithMnemonic("_Then switch the running server to it")
+	adoptCheck.SetActive(true)
+	adoptCheck.SetMarginStart(12)
+	adoptCheck.SetMarginEnd(12)
+	if area, err := dlg.GetMessageArea(); err == nil {
+		area.PackStart(adoptCheck, false, false, 0)
+		adoptCheck.Show()
+	}
 	_, _ = dlg.AddButton("_Cancel", gtk.RESPONSE_CANCEL)
 	if btn, err := dlg.AddButton("_Install", gtk.RESPONSE_ACCEPT); err == nil {
 		addClass(btn, "suggested-action")
 	}
 	dlg.SetDefaultResponse(gtk.RESPONSE_ACCEPT)
-	return dlg.Run()
+	install = dlg.Run() == gtk.RESPONSE_ACCEPT
+	return install, install && adoptCheck.GetActive()
 }

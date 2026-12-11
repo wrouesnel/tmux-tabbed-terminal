@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestArgv(t *testing.T) {
 		{[]string{"echo one", "echo 'two'"}, "is installed", "failed"},
 		{[]string{"echo one", "false", "echo never-run"}, "failed", "never-run"},
 	} {
-		argv := Argv(Plan{Script: script(steps(c.cmds...))})
+		argv := Argv(Plan{Script: script(steps(c.cmds...)), done: "It is installed."})
 		cmd := exec.Command(argv[0], argv[1:]...) //nolint:gosec // test
 		cmd.Stdin = strings.NewReader("\n")
 		var out bytes.Buffer
@@ -94,5 +95,55 @@ func TestArgv(t *testing.T) {
 		if strings.ContainsAny(argv[2], "\n'") {
 			t.Errorf("the command isn't one plain line: %q", argv[2])
 		}
+	}
+}
+
+// TestAdopt runs the plans that switch the running server, with a tmux whose adopt-server
+// succeeds, fails before anything changed, or fails partway, when the server's started
+// again.
+func TestAdopt(t *testing.T) {
+	dir := t.TempDir()
+	fake := dir + "/tmux"
+	log := dir + "/log"
+	for _, c := range []struct {
+		rc   string
+		want []string
+		ok   bool
+	}{
+		{"0", []string{"now the resumable build"}, true},
+		{"1", []string{"wasn't switched"}, false},
+		{"2", []string{"stopped partway", "start-server"}, false},
+	} {
+		body := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$*\" in *adopt-server*) exit " + c.rc + ";; esac\n"
+		if err := os.WriteFile(fake, []byte(body), 0o700); err != nil { //nolint:gosec // test
+			t.Fatal(err)
+		}
+		_ = os.Remove(log)
+		argv := Argv(AdoptPlan([]string{fake, "-u", "-L", "it's"}))
+		cmd := exec.Command(argv[0], argv[1:]...) //nolint:gosec // test
+		cmd.Stdin = strings.NewReader("\n")
+		var out bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%v: %s", err, out.String())
+		}
+		calls, _ := os.ReadFile(log)
+		got := out.String() + string(calls)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("adopt-server exiting %s: no %q in:\n%s", c.rc, w, got)
+			}
+		}
+		if strings.Contains(got, "It failed") == c.ok {
+			t.Errorf("adopt-server exiting %s:\n%s", c.rc, got)
+		}
+		if !strings.Contains(string(calls), "-u -L it's adopt-server") {
+			t.Errorf("calls: %s", calls)
+		}
+	}
+
+	p := WithAdopt(Choose(ParseProbe(probe("ID=ubuntu\nVERSION_CODENAME=noble", "Linux", "x86_64", "1000"))), []string{"/proc/9/exe", "-u"})
+	if last := p.Commands[len(p.Commands)-1]; !strings.Contains(last, "'tmux' '-u' adopt-server") {
+		t.Errorf("install then adopt: last command %q", last)
 	}
 }
