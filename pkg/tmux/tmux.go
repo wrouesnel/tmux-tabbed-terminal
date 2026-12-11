@@ -1457,10 +1457,11 @@ func (c *Client) checkServerExe(ctx context.Context, version, pid string) {
 		return
 	}
 	// It's the server's tmux if it says it's that version: the process could be another
-	// by now, and some hosts have no /proc, or don't let it be read.
+	// by now, and some hosts have no /proc, or don't let it be read. Older tmux names
+	// itself by how it was run, so it says "exe 2.7".
 	c.serverExe.Store(&exe)
 	out, err := c.runDirect(ctx, nil, "-V")
-	if err != nil || strings.TrimSpace(out) != "tmux "+version {
+	if f := strings.Fields(out); err != nil || len(f) != 2 || f[1] != version {
 		c.serverExe.Store(nil)
 	}
 }
