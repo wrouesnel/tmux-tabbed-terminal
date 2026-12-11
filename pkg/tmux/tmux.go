@@ -72,6 +72,9 @@ type Client struct {
 	// running is control, for runningControl to read without controlMu, which is held
 	// while one starts, and starting one asks ServerVersion, which reads it.
 	running atomic.Pointer[controlConn]
+	// serverExe, if set, is the server's own executable, run in Binary's place: see
+	// checkServerExe.
+	serverExe atomic.Pointer[string]
 	// controlFailures counts control connections which failed to start in a row.
 	controlFailures uint
 	// controlOff turns control connections off.
@@ -124,6 +127,14 @@ func (c *Client) ServerArgs() []string {
 
 // binary returns the tmux executable to run.
 func (c *Client) binary() string {
+	if exe := c.serverExe.Load(); exe != nil {
+		return *exe
+	}
+	return c.pathBinary()
+}
+
+// pathBinary returns Binary, the tmux executable to run but for checkServerExe.
+func (c *Client) pathBinary() string {
 	if c.Binary == "" {
 		return "tmux"
 	}
@@ -133,7 +144,19 @@ func (c *Client) binary() string {
 // tmuxArgv returns the tmux command line, as run on the host with the server. -u makes
 // tmux use UTF-8 even when the locale doesn't say so, as over ssh without LANG.
 func (c *Client) tmuxArgv(args ...string) []string {
-	argv := []string{c.binary(), "-u"}
+	return c.argvWith(c.binary(), args...)
+}
+
+// PathArgv returns the tmux command line of tmux as Binary, the executable installed,
+// rather than the one the server runs: see checkServerExe.
+func (c *Client) PathArgv(args ...string) []string {
+	return c.argvWith(c.pathBinary(), args...)
+}
+
+// argvWith returns the tmux command line, as run on the host with the server, of the
+// tmux executable binary.
+func (c *Client) argvWith(binary string, args ...string) []string {
+	argv := []string{binary, "-u"}
 	argv = append(argv, c.ServerArgs()...)
 	return append(argv, args...)
 }
@@ -245,6 +268,18 @@ func (c *Client) runUsing(ctx context.Context, use func([]byte), args ...string)
 	if out, ran, err := c.runControl(ctx, args, use); ran {
 		return out, err
 	}
+	return c.runDirect(ctx, use, args...)
+}
+
+// runDirect is runUsing without the control connection: tmux run as a process, or
+// through the agent.
+func (c *Client) runDirect(ctx context.Context, use func([]byte), args ...string) (string, error) {
+	return c.runArgv(ctx, use, c.tmuxArgv(args...), args)
+}
+
+// runArgv runs the command line inner on the host with the server, the tmux command args,
+// as runDirect does.
+func (c *Client) runArgv(ctx context.Context, use func([]byte), inner, args []string) (string, error) {
 	if _, ok := ctx.Deadline(); !ok && c.Timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
@@ -261,10 +296,14 @@ func (c *Client) runUsing(ctx context.Context, use func([]byte), args ...string)
 	}
 	stdout, stderr := new(bytes.Buffer), new(bytes.Buffer)
 	var err error
-	if ran, agentErr := c.runThroughAgent(ctx, stdout, stderr, args); ran {
+	if ran, agentErr := c.runThroughAgent(ctx, stdout, stderr, inner); ran {
 		err = agentErr
 	} else {
-		cmd := Command(ctx, c.Argv(args...))
+		argv := inner
+		if c.SSH != nil {
+			argv = c.SSH.argv(false, inner)
+		}
+		cmd := Command(ctx, argv)
 		cmd.Env = Environ(os.Environ())
 		cmd.Stdout = stdout
 		cmd.Stderr = stderr
@@ -272,6 +311,12 @@ func (c *Client) runUsing(ctx context.Context, use func([]byte), args ...string)
 	}
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
+		if exe := c.serverExe.Load(); exe != nil && *exe == inner[0] && !isNoSessionError(msg) && c.serverExe.CompareAndSwap(exe, nil) {
+			// The server it was may have ended: use Binary until the version's asked again.
+			c.mu.Lock()
+			c.versionAt = time.Time{}
+			c.mu.Unlock()
+		}
 		if c.SSH != nil && !isNoServerError(msg) && !isNoSessionError(msg) {
 			// Maybe a connection on the way dropped: check the masters next time.
 			c.SSH.resetMasters()
@@ -288,9 +333,9 @@ func (c *Client) runUsing(ctx context.Context, use func([]byte), args ...string)
 	return stdout.String(), nil
 }
 
-// runThroughAgent runs a tmux command through the agent of a remote server's route, if it
-// has one running, writing its output to stdout and stderr. It reports whether it did.
-func (c *Client) runThroughAgent(ctx context.Context, stdout, stderr io.Writer, args []string) (bool, error) {
+// runThroughAgent runs the command line inner, a tmux command, through the agent of a
+// remote server's route, if it has one running, writing its output to stdout and stderr. It reports whether it did.
+func (c *Client) runThroughAgent(ctx context.Context, stdout, stderr io.Writer, inner []string) (bool, error) {
 	if c.SSH == nil {
 		return false, nil
 	}
@@ -298,7 +343,7 @@ func (c *Client) runThroughAgent(ctx context.Context, stdout, stderr io.Writer, 
 	if ac == nil {
 		return false, nil
 	}
-	res, err := ac.Run(ctx, c.SSH.innerArgv(false, false, c.tmuxArgv(args...)), nil)
+	res, err := ac.Run(ctx, c.SSH.innerArgv(false, false, inner), nil)
 	if err != nil {
 		root.agentFailed(ac, err)
 		return true, errors.Wrap(err, "running tmux through the agent")
@@ -1361,10 +1406,10 @@ func CaptureCrashes(version string) bool {
 	return strings.HasPrefix(strings.TrimSpace(version), "next-3.4")
 }
 
-// versionCommand asks the server's version.
+// versionCommand asks the server's version, and its process ID.
 //
 //nolint:gochecknoglobals // a fixed command
-var versionCommand = [][]string{{"display-message", "-p", "#{version}"}}
+var versionCommand = [][]string{{"display-message", "-p", "#{version}|#{pid}"}}
 
 // ServerVersion returns the version of the tmux server, as #{version} reports it. It's
 // asked again at most once a minute.
@@ -1386,13 +1431,48 @@ func (c *Client) ServerVersion(ctx context.Context) (string, error) {
 	if err != nil {
 		out, err = c.run(ctx, versionCommand[0]...)
 	}
-	version = strings.TrimSpace(out)
+	version, pid, _ := strings.Cut(strings.TrimSpace(out), "|")
 	if err == nil && version != "" {
 		c.mu.Lock()
 		c.version, c.versionAt = version, time.Now()
 		c.mu.Unlock()
+		c.checkServerExe(ctx, version, pid)
 	}
 	return version, err
+}
+
+// checkServerExe chooses the tmux to run against a server older than 3.6: the server's
+// own executable, through /proc, where the host has one and it's that server's tmux.
+// Clients of tmux 3.6 and later can't attach to servers of 3.5 and before, nor clients
+// before 3.6 to later servers, though other commands work: so once a newer tmux is
+// installed, as the resumable build is, a server started before keeps working, and
+// /proc keeps the executable it runs even once it's replaced.
+func (c *Client) checkServerExe(ctx context.Context, version, pid string) {
+	if !before36(version) || pid == "" || strings.Trim(pid, "0123456789") != "" {
+		c.serverExe.Store(nil)
+		return
+	}
+	exe := "/proc/" + pid + "/exe"
+	if cur := c.serverExe.Load(); cur != nil && *cur == exe {
+		return
+	}
+	// It's the server's tmux if it says it's that version: the process could be another
+	// by now, and some hosts have no /proc, or don't let it be read.
+	c.serverExe.Store(&exe)
+	out, err := c.runDirect(ctx, nil, "-V")
+	if err != nil || strings.TrimSpace(out) != "tmux "+version {
+		c.serverExe.Store(nil)
+	}
+}
+
+// before36 reports whether a tmux version is before 3.6.
+func before36(version string) bool {
+	var major, minor int
+	v := strings.TrimPrefix(strings.TrimSpace(version), "next-")
+	if _, err := fmt.Sscanf(v, "%d.%d", &major, &minor); err != nil {
+		return false
+	}
+	return major < 3 || (major == 3 && minor < 6) //nolint:mnd // tmux 3.6
 }
 
 // CaptureHistory returns all the history and visible text of a session's current pane,

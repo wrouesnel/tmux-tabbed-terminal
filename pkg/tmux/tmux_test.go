@@ -650,8 +650,13 @@ func TestRemoteThroughSSH(t *testing.T) {
 		t.Fatalf("KillSession: %v", err)
 	}
 
+	// Servers before tmux 3.6 are attached to with their own tmux, through /proc.
 	argv = remote.AttachArgv("$7")
-	if argv[0] != fake || argv[1] != "-t" || argv[len(argv)-1] != "tmux -u -L "+local.SocketName+" attach-session -t '$7'" {
+	tmuxCmd, _, _ := strings.Cut(argv[len(argv)-1], " ")
+	if tmuxCmd != "tmux" && !strings.HasPrefix(tmuxCmd, "/proc/") {
+		t.Fatalf("attach argv: %q", argv)
+	}
+	if argv[0] != fake || argv[1] != "-t" || argv[len(argv)-1] != tmuxCmd+" -u -L "+local.SocketName+" attach-session -t '$7'" {
 		t.Fatalf("attach argv: %q", argv)
 	}
 }
@@ -999,5 +1004,45 @@ func TestHasPaneOptions(t *testing.T) {
 		if got := tmux.HasPaneOptions(v); got != want {
 			t.Errorf("%q: got %v", v, got)
 		}
+	}
+}
+
+// TestServerExe checks a server before tmux 3.6 is run against with its own tmux, through
+// /proc, and that once that server ends, commands go back to the tmux in PATH.
+func TestServerExe(t *testing.T) {
+	c := newTestClient(t)
+	ctx := context.Background()
+	if _, err := c.NewSession(ctx, "alpha", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	version, err := c.ServerVersion(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var major, minor int
+	_, _ = fmt.Sscanf(strings.TrimPrefix(version, "next-"), "%d.%d", &major, &minor)
+	old := major < 3 || (major == 3 && minor < 6)
+	if _, err := os.Stat("/proc/self/exe"); err != nil {
+		old = false
+	}
+	if got := strings.HasPrefix(c.Argv()[0], "/proc/"); got != old {
+		t.Fatalf("tmux %s: runs %s", version, c.Argv()[0])
+	}
+	snap, err := c.Snapshot(ctx)
+	if err != nil || len(snap.Sessions) != 1 {
+		t.Fatalf("snapshot: %v, %v", snap, err)
+	}
+
+	// Another server on the socket, after this one ends.
+	argv := c.Argv("kill-server")
+	if err := exec.Command(argv[0], argv[1:]...).Run(); err != nil { //nolint:gosec // test
+		t.Fatal(err)
+	}
+	_, _ = c.Snapshot(ctx) // may fail once, running the ended server's tmux
+	if _, err := c.NewSession(ctx, "beta", t.TempDir()); err != nil {
+		t.Fatalf("new session on a new server: %v", err)
+	}
+	if snap, err := c.Snapshot(ctx); err != nil || len(snap.Sessions) != 1 || snap.Sessions[0].Name != "beta" {
+		t.Fatalf("snapshot on a new server: %v, %v", snap, err)
 	}
 }
