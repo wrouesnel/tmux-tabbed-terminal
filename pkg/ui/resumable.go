@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"runtime"
 	"slices"
@@ -226,6 +227,13 @@ func (w *Window) offerTmuxInstall(p *Pane, hostName string) {
 		}
 		var plan tmuxinstall.Plan
 		switch {
+		case f.adoption.OK && tmux.ResumableRevision(f.adoption.Version) < tmux.SafeAdoptRevision:
+			w.showInfo(title, "The resumable build installed there is older than "+safeAdoptVersion()+
+				", which is needed to switch a running server safely: older builds can't switch servers "+
+				"with many panes, and can lose every program if the old server fails partway. Install "+
+				safeAdoptVersion()+" or later there first. Servers started from the installed build "+
+				"survive a crash already.")
+			return
 		case f.adoption.OK:
 			if !w.confirmAdopt(hostName, f.adoption) {
 				return
@@ -251,6 +259,9 @@ func (w *Window) offerTmuxInstall(p *Pane, hostName string) {
 			if adopt {
 				plan = tmuxinstall.WithAdopt(plan, h.client.PathArgv())
 			}
+		}
+		if plan.Adopts() {
+			h.watchAdoption()
 		}
 		w.app.recheckResumable(hostName, adoptRecheck)
 		runAsync(w.app, func(ctx context.Context) (string, error) {
@@ -359,11 +370,13 @@ func (w *Window) confirmTmuxInstall(hostName string, plan tmuxinstall.Plan) (ins
 		"switched to it too, keeping its sessions and the programs in them running. Until it is, "+
 		"or it's started again, it stays the old build, and if that's before tmux 3.6, "+
 		"<tt>tmux attach</tt> there can't attach to it.")
+	// Only a build that switches servers safely is offered for it.
+	safe := tmux.ResumableRevision(tmuxinstall.Release) >= tmux.SafeAdoptRevision
 	adoptCheck, _ := gtk.CheckButtonNewWithMnemonic("_Then switch the running server to it")
-	adoptCheck.SetActive(true)
+	adoptCheck.SetActive(safe)
 	adoptCheck.SetMarginStart(12)
 	adoptCheck.SetMarginEnd(12)
-	if area, err := dlg.GetMessageArea(); err == nil {
+	if area, err := dlg.GetMessageArea(); err == nil && safe {
 		area.PackStart(adoptCheck, false, false, 0)
 		adoptCheck.Show()
 	}
@@ -374,4 +387,10 @@ func (w *Window) confirmTmuxInstall(hostName string, plan tmuxinstall.Plan) (ins
 	dlg.SetDefaultResponse(gtk.RESPONSE_ACCEPT)
 	install = dlg.Run() == gtk.RESPONSE_ACCEPT
 	return install, install && adoptCheck.GetActive()
+}
+
+// safeAdoptVersion is the first version of the resumable build which switches a running
+// server safely.
+func safeAdoptVersion() string {
+	return fmt.Sprintf("3.8-r%d", tmux.SafeAdoptRevision)
 }

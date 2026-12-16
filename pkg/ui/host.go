@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/errors"
-	"go.uber.org/zap"
 	"go.yaml.in/yaml/v4"
 
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/askpass"
@@ -103,6 +103,17 @@ type Host struct {
 
 	kick   chan struct{}
 	cancel context.CancelFunc
+
+	// adopting is set while the resumable build's adopt-server switches the host's server
+	// to itself, when the server mustn't be polled or attached to.
+	adopting atomic.Bool
+	// adoptWatchUntil is when, in Unix nanoseconds, the poller stops looking for
+	// adopt-server at every poll, after the application started it.
+	adoptWatchUntil atomic.Int64
+	// rescueWatchUntil is when to stop looking for a session of rescued programs, after
+	// adopt-server finished, and rescuedBefore whether there was one already.
+	rescueWatchUntil time.Time
+	rescuedBefore    bool
 
 	// result is the poller's latest result, for the main loop to take: pending is set
 	// while it's waiting. A result not taken yet is replaced by the next. It's handed over
@@ -276,28 +287,11 @@ func (a *App) pollHost(ctx context.Context, h *Host) {
 	defer wait.Stop()
 
 	for {
-		// The client's Timeout bounds the poll: a context with a deadline would be one
-		// more made for every poll.
-		snap, err := h.client.Snapshot(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			// Log a persistent error once, not on every poll.
-			if err.Error() != lastErr {
-				a.log.Warn("Could not read tmux sessions", zap.String("host", h.Name), zap.Error(err))
+		// While adopt-server switches the server, it's left alone.
+		if !a.adoptionUnderway(ctx, h, false) {
+			if !a.poll(ctx, h, &lastErr, apply) {
+				return
 			}
-			lastErr = err.Error()
-		} else {
-			lastErr = ""
-		}
-		h.result.Lock()
-		h.result.snap, h.result.err = snap, err
-		queue := !h.result.pending
-		h.result.pending = true
-		h.result.Unlock()
-		if queue {
-			gtkx.Invoke(apply)
 		}
 
 		select {

@@ -149,7 +149,12 @@ type Plan struct {
 	steps []step
 	// done and note are said once the script succeeds.
 	done, note string
+	// adopts is set when the script runs adopt-server.
+	adopts bool
 }
+
+// Adopts reports whether the plan switches the running server with adopt-server.
+func (p Plan) Adopts() bool { return p.adopts }
 
 // Choose works out how to install the resumable build on a host: its package, where
 // there's one for its distribution, or else the static binary.
@@ -221,7 +226,7 @@ func (p Plan) withSteps(s []step) Plan {
 // sessions and the programs running in them.
 func WithAdopt(p Plan, tmuxArgv []string) Plan {
 	p = p.withSteps(append(slices.Clone(p.steps), adoptStep(tmuxArgv, "tmux", false)))
-	p.note = adoptedNote
+	p.note, p.adopts = adoptedNote, true
 	return p
 }
 
@@ -231,6 +236,7 @@ func AdoptPlan(tmuxArgv []string) Plan {
 	p := Plan{Method: Adopt, Source: "the resumable build of tmux installed here"}.
 		withSteps([]step{adoptStep(tmuxArgv, "", true)})
 	p.done = "This tmux server is now the resumable build: its sessions survive a crash."
+	p.adopts = true
 	return p
 }
 

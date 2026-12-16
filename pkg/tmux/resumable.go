@@ -92,10 +92,33 @@ type Adoption struct {
 	// Code and Message say why it can't, when the installed tmux has adopt-server, such
 	// as "kernel-too-old". Both are empty when it hasn't.
 	Code, Message string
+	// Version is the installed build's version, such as "3.8-r3", which 3.8-r3 and later
+	// say after "ok", or "" where it isn't said.
+	Version string
+}
+
+// SafeAdoptRevision is the first revision of the resumable build whose adopt-server keeps
+// every program running if something fails partway, and can switch servers with many
+// panes. 3.8-r2's backed out of switching a server with more than about 25 panes, and
+// lost every program if the old server died partway.
+const SafeAdoptRevision = 3
+
+// ResumableRevision returns the revision of a resumable build's version, such as 3 for
+// "3.8-r3", or 0 if it has none.
+func ResumableRevision(version string) int {
+	i := strings.LastIndex(version, "-r")
+	if i < 0 {
+		return 0
+	}
+	n, err := strconv.Atoi(version[i+2:])
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // ParseAdoption parses what adopt-server -n prints: "ok <sessions> <panes> <direct|helper>
-// <exact|lossy>" or "error <code> <message>".
+// <exact|lossy> [version]" or "error <code> <message>".
 func ParseAdoption(out string) Adoption {
 	line, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
 	f := strings.Fields(line)
@@ -109,6 +132,9 @@ func ParseAdoption(out string) Adoption {
 			return Adoption{}
 		}
 		a.OK, a.Helper, a.Lossy = true, f[3] == "helper", f[4] == "lossy"
+		if len(f) >= 6 { //nolint:mnd // and the version
+			a.Version = f[5]
+		}
 		return a
 	case len(f) >= 2 && f[0] == "error":
 		return Adoption{Code: f[1], Message: strings.Join(f[2:], " ")}
@@ -125,4 +151,23 @@ func (c *Client) CheckAdoption(ctx context.Context) (Adoption, error) {
 		return Adoption{}, err
 	}
 	return ParseAdoption(out), nil
+}
+
+// adoptingScript reports whether the resumable build's adopt-server is switching the server
+// on a socket, which it marks with the file <socket>.d/adopting until it's done: "1" if
+// so, "0" if not. Its arguments are the socket's path, if set, and name. It doesn't ask
+// the server, which mustn't be bothered meanwhile.
+const adoptingScript = `s=$1; [ -n "$s" ] || s="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/${2:-default}"; ` +
+	`if [ -e "$s.d/adopting" ]; then echo 1; else echo 0; fi`
+
+// Adopting reports whether the resumable build's adopt-server is switching the server to
+// itself. Meanwhile, the server mustn't be asked anything or attached to: once it's done,
+// the resumable server has the same socket, sessions and IDs.
+func (c *Client) Adopting(ctx context.Context) (bool, error) {
+	out, err := c.runArgv(ctx, nil, []string{"sh", "-c", adoptingScript, "sh", c.SocketPath, c.SocketName},
+		[]string{"adopting"})
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) == "1", nil
 }

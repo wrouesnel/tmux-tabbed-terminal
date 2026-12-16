@@ -50,7 +50,13 @@ or split the window to watch several sessions side by side.
   to the resumable build with its `adopt-server`, keeping its sessions and the programs
   in them running, and panes here reconnect by themselves; where the resumable build is
   installed already, Make Resumable… does just that, saying first how many sessions and
-  panes move, and whether sudo is needed. A server left the old build keeps its sessions
+  panes move, and whether sudo is needed. Switching needs 3.8-r3 or later, whose
+  `adopt-server` keeps every program running if something fails partway; with an older
+  build it isn't offered. While a server is being switched, which `adopt-server` marks
+  with `<socket>.d/adopting`, the application leaves it alone: it doesn't poll it or
+  attach to it, and its panes wait, whoever started the switch. Should the resumable
+  server fail to restore the sessions, it keeps their programs in a session named
+  `rescued`, one window each, and the application says so. A server left the old build keeps its sessions
   until it's started again; if it's before tmux 3.6, which newer clients can't attach to,
   the application runs it with its own tmux meanwhile. Not Now puts the warning off until the application restarts,
   and Don't Warn Again for good, for that host; `tmux: warn-not-resumable: false` in the

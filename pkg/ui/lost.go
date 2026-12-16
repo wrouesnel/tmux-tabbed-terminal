@@ -56,6 +56,26 @@ func (p *Pane) loseSession(lost lostSession) {
 	p.showLost(false)
 }
 
+// What a pane waiting for its session said of its host.
+const (
+	lostReachable = iota
+	lostUnreachable
+	lostAdopting
+)
+
+// lostState is what a pane waiting for a session on h says of it.
+func lostState(h *Host) int {
+	switch {
+	case h == nil:
+		return lostReachable
+	case h.adopting.Load():
+		return lostAdopting
+	case h.err != nil:
+		return lostUnreachable
+	}
+	return lostReachable
+}
+
 // lostHint is the end of what a pane waiting for its session says.
 const lostHint = "The pane returns to it once it's back, or shows a session dropped on it."
 
@@ -69,9 +89,12 @@ func (p *Pane) showLost(again bool) {
 	name := p.lost.name
 	var title, hint string
 	h := p.win.app.host(p.lost.host)
-	p.lostUnreachable = h != nil && h.err != nil
+	p.lostShown = lostState(h)
 	switch {
-	case p.lostUnreachable:
+	case p.lostShown == lostAdopting:
+		title = "Switching tmux to the resumable build"
+		hint = fmt.Sprintf("tmux%s is being switched, keeping its sessions. “%s” was there.", where, name)
+	case p.lostShown == lostUnreachable:
 		title = "Disconnected"
 		hint = fmt.Sprintf("Could not reach %s: %v. “%s” was there.", h.Name, h.err, name)
 	case again:
@@ -126,9 +149,9 @@ func (a *App) returnLost(h *Host) {
 			if p.closed || p.running || p.file != nil || p.lost.host != h.Name {
 				continue
 			}
-			if key := a.findLost(p.lost); key != "" {
+			if key := a.findLost(p.lost); key != "" && !h.adopting.Load() {
 				p.Show(key)
-			} else if p.lostUnreachable != (h.err != nil) {
+			} else if p.lostShown != lostState(h) {
 				p.showLost(true)
 			}
 		}

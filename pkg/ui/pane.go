@@ -61,9 +61,8 @@ type Pane struct {
 	resumableLabel   *gtk.Label
 	// lost is the session the pane waits for, as when its tmux server ended under it.
 	lost lostSession
-	// lostUnreachable is whether the pane said, waiting for lost, that its host was out of
-	// reach.
-	lostUnreachable bool
+	// lostShown is what the pane said of its host, waiting for lost: a lostState.
+	lostShown int
 	// reattachedItself is when the pane last reattached by itself, after its resumable
 	// server came back, so a client that keeps failing isn't started again and again.
 	reattachedItself time.Time
@@ -576,6 +575,14 @@ func (p *Pane) attach(key string) {
 	hostName, id := splitKey(key)
 	h := p.win.app.host(hostName)
 	if id == "" || h == nil || p.closed {
+		return
+	}
+	if h.adopting.Load() {
+		name := ""
+		if _, s := p.win.app.lookup(key); s != nil {
+			name = s.Name
+		}
+		p.waitForAdoption(h, id, name)
 		return
 	}
 	p.lost = lostSession{}

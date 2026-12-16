@@ -13,6 +13,7 @@ import (
 	"github.com/gotk3/gotk3/glib"
 	"github.com/gotk3/gotk3/gtk"
 	"github.com/gotk3/gotk3/pango"
+	"github.com/pkg/errors"
 	"go.uber.org/zap"
 
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/gtkx"
@@ -755,9 +756,24 @@ func (w *Window) paneExited(p *Pane, exitErr error) {
 		w.refresh()
 		return
 	}
-	// Read the sessions now: the last poll may not know a session made since.
-	runAsync(w.app, h.client.Snapshot, func(snap *tmux.Snapshot, err error) {
+	if h.adopting.Load() {
+		p.waitForAdoption(h, id, lostName)
+		return
+	}
+	// Read the sessions now: the last poll may not know a session made since. A client
+	// that failed may have because adopt-server is switching the server, which is then
+	// left alone.
+	runAsync(w.app, func(ctx context.Context) (*tmux.Snapshot, error) {
+		if exitErr != nil && w.app.adoptionUnderway(ctx, h, true) {
+			return nil, errAdopting
+		}
+		return h.client.Snapshot(ctx)
+	}, func(snap *tmux.Snapshot, err error) {
 		if p.closed || p.running {
+			return
+		}
+		if errors.Is(err, errAdopting) {
+			p.waitForAdoption(h, id, lostName)
 			return
 		}
 		if err != nil {
