@@ -59,13 +59,19 @@ type Pane struct {
 	resumableHost    string
 	resumableInstall *gtk.Button
 	resumableLabel   *gtk.Label
-	// lost is the session the pane showed when its tmux server ended under it.
+	// lost is the session the pane waits for, as when its tmux server ended under it.
 	lost lostSession
+	// lostUnreachable is whether the pane said, waiting for lost, that its host was out of
+	// reach.
+	lostUnreachable bool
 	// reattachedItself is when the pane last reattached by itself, after its resumable
 	// server came back, so a client that keeps failing isn't started again and again.
 	reattachedItself time.Time
 	// want is the session a restored pane is to show once its host's sessions are known.
-	want      wantedSession
+	want wantedSession
+	// knownName is the name of the pane's session when last seen, for waiting for it
+	// after its host can no longer say.
+	knownName string
 	headerDot *gtk.Label
 	// moveOut moves the pane to a window of its own.
 	moveOut *gtk.Button

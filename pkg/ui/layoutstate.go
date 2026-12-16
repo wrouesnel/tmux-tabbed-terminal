@@ -52,7 +52,8 @@ func (w *Window) saveNode(n node) *savedNode {
 			return &savedNode{Host: n.want.host, Session: n.want.name}
 		case n.lost.host != "" && !n.running:
 			return &savedNode{Host: n.lost.host, Session: n.lost.name}
-		case n.running:
+		case n.running || n.awaitsReattach():
+			// Running, or detached from a session still running.
 			host, _ := splitKey(n.SessionKey())
 			if _, s := w.app.lookup(n.SessionKey()); s != nil {
 				return &savedNode{Host: host, Session: s.Name}
@@ -191,7 +192,7 @@ func (w *Window) awaitSession(p *Pane, host, name string) {
 		w.app.showWanted(h)
 		return
 	}
-	p.showEmpty("Opening “"+name+"”", "Waiting for "+host+"…", false)
+	p.showEmpty("Opening “"+name+"”", "Waiting for "+host+"… "+lostHint, false)
 }
 
 // showWanted shows, in the panes waiting for them, a host's sessions as they now are:
@@ -213,7 +214,7 @@ func (a *App) showWanted(h *Host) {
 			}
 			name := p.want.name
 			if h.err != nil {
-				p.showEmpty("Opening “"+name+"”", fmt.Sprintf("Could not reach %s yet: %v", h.Name, h.err), false)
+				p.showEmpty("Opening “"+name+"”", fmt.Sprintf("Could not reach %s yet: %v. %s", h.Name, h.err, lostHint), false)
 				a.wanting++
 				continue
 			}

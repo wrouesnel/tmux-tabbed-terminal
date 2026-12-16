@@ -10,9 +10,10 @@ import (
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/tmux"
 )
 
-// lostSession is the session a pane showed when its tmux server ended under it, as in a
-// crash. The pane keeps its place, offering to reattach, until the session is back or the
-// pane shows something else.
+// lostSession is the session a pane is to show once it's back: one it showed when its
+// tmux server ended under it, as in a crash, or its host went out of reach, or a restored
+// pane's session which wasn't running. The pane keeps its place, and returns to the
+// session by itself once it's back, unless another is shown in it first.
 type lostSession struct {
 	host, id, name string
 }
@@ -55,6 +56,9 @@ func (p *Pane) loseSession(lost lostSession) {
 	p.showLost(false)
 }
 
+// lostHint is the end of what a pane waiting for its session says.
+const lostHint = "The pane returns to it once it's back, or shows a session dropped on it."
+
 // showLost says the pane waits for the session it lost. again says it was looked for and
 // isn't back yet.
 func (p *Pane) showLost(again bool) {
@@ -62,13 +66,22 @@ func (p *Pane) showLost(again bool) {
 	if p.lost.host == LocalHost {
 		where = ""
 	}
-	title, hint := "tmux server ended",
-		fmt.Sprintf("“%s” ended with its tmux server%s. Once it's back, Reattach returns to it.", p.lost.name, where)
-	if again {
-		title = "Waiting for “" + p.lost.name + "”"
-		hint = fmt.Sprintf("“%s” isn't running%s yet. Reattach tries again.", p.lost.name, where)
+	name := p.lost.name
+	var title, hint string
+	h := p.win.app.host(p.lost.host)
+	p.lostUnreachable = h != nil && h.err != nil
+	switch {
+	case p.lostUnreachable:
+		title = "Disconnected"
+		hint = fmt.Sprintf("Could not reach %s: %v. “%s” was there.", h.Name, h.err, name)
+	case again:
+		title = "Waiting for “" + name + "”"
+		hint = fmt.Sprintf("“%s” isn't running%s.", name, where)
+	default:
+		title = "tmux server ended"
+		hint = fmt.Sprintf("“%s” ended with its tmux server%s.", name, where)
 	}
-	p.showEmpty(title, hint, true)
+	p.showEmpty(title, hint+" "+lostHint, true)
 }
 
 // findLost returns a lost session's key once it's back: the session with the same ID and
@@ -102,6 +115,24 @@ func (p *Pane) reattachLost() {
 		return
 	}
 	p.showLost(true)
+}
+
+// returnLost returns the panes waiting for sessions of a host to those that are back, as
+// its sessions are read. The others say again what they wait for, if the host has come
+// into reach or gone out of it.
+func (a *App) returnLost(h *Host) {
+	for w := range a.windows {
+		for _, p := range w.allPanes() {
+			if p.closed || p.running || p.file != nil || p.lost.host != h.Name {
+				continue
+			}
+			if key := a.findLost(p.lost); key != "" {
+				p.Show(key)
+			} else if p.lostUnreachable != (h.err != nil) {
+				p.showLost(true)
+			}
+		}
+	}
 }
 
 // reattachLostOn returns the panes waiting for sessions of a host to those that are back.

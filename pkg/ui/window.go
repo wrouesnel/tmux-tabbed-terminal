@@ -745,7 +745,7 @@ func (w *Window) paneExited(p *Pane, exitErr error) {
 	key := p.SessionKey()
 	hostName, id := splitKey(key)
 	// Its name, while it's still known: the server may have gone with it.
-	var lostName string
+	lostName := p.knownName
 	if _, s := w.app.lookup(key); s != nil {
 		lostName = s.Name
 	}
@@ -774,6 +774,11 @@ func (w *Window) paneExited(p *Pane, exitErr error) {
 		case s != nil:
 			// The client detached, but the session is still there.
 			p.showEmpty("Detached", fmt.Sprintf("The session “%s” is still running.", w.app.sessionName(key)), true)
+		case err != nil && lostName != "":
+			// The host can't be reached: the pane keeps its place, and its session's, which
+			// it returns to once the host is back.
+			p.lost = lostSession{host: h.Name, id: id, name: lostName}
+			p.showLost(false)
 		case err != nil:
 			p.showEmpty("Disconnected", fmt.Sprintf("Could not reach %s: %v", h.Name, err), true)
 		case serverLost(snap, exitErr) && lostName != "":
@@ -1018,12 +1023,19 @@ func (w *Window) refresh() {
 		switch {
 		case p.file != nil:
 			name = p.file.title()
-		case p.lost.host != "":
-			name = p.lost.name
-			if p.lost.host != LocalHost {
-				name += " (" + p.lost.host + ")"
+		case p.lost.host != "" || p.want.host != "":
+			host, session := p.lost.host, p.lost.name
+			if host == "" {
+				host, session = p.want.host, p.want.name
+			}
+			name = session
+			if host != LocalHost {
+				name += " (" + host + ")"
 			}
 		case p.running:
+			if _, s := w.app.lookup(p.SessionKey()); s != nil {
+				p.knownName = s.Name
+			}
 			name = w.app.sessionName(p.SessionKey())
 			busy = w.app.tracker.State(p.SessionKey(), now).Active
 			_, asking = w.app.attentionReason(p.SessionKey())

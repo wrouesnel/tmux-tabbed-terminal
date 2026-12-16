@@ -854,6 +854,7 @@ func (a *App) applySnapshot(h *Host, snap *tmux.Snapshot, err error) {
 	changed := !maps.Equal(groups, a.groups)
 	a.spareGroups = groups
 	a.showWanted(h)
+	a.returnLost(h)
 	attention := a.updateAttention(now)
 	if a.tracker.Changed(now) || !unchanged || changed || attention {
 		a.refreshAll()

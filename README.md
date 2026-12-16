@@ -55,7 +55,7 @@ or split the window to watch several sessions side by side.
   the application runs it with its own tmux meanwhile. Not Now puts the warning off until the application restarts,
   and Don't Warn Again for good, for that host; `tmux: warn-not-resumable: false` in the
   configuration file turns it off everywhere. Whatever the server, panes keep their places
-  when it ends under them, to reattach once their sessions are back (see
+  when it ends under them, and return to their sessions once they're back (see
   [Usage](#usage)).
 * **Links.** URLs, markdown links and images such as `[docs](docs/README.md)` or
   `![shot](img/a.png)`, file paths, and hyperlinks that programs such as `ls --hyperlink`
@@ -215,8 +215,9 @@ or split the window to watch several sessions side by side.
   are; closed ones open their sessions again.
 * **Windows come back.** The windows open when the application closes open again at the
   next start, with their pages and splits, on the same sessions, found by host and name,
-  so even after tmux itself restarted. A pane waits for its host to connect; one whose
-  session is no longer running says so. They're saved within a few seconds of a change
+  so even after tmux itself restarted. A pane waits for its host to connect, and for its
+  session to start if it isn't running, until you drop another session on it. Panes
+  waiting, out of reach or detached keep their sessions in what's saved. They're saved within a few seconds of a change
   as well as on closing, so a crash loses little. Turn it off with
   `behaviour.restore-windows: false`.
 * **Scrolling.** The mouse wheel scrolls tmux's history, speeding up the faster the wheel
@@ -373,12 +374,13 @@ ends, the pane closes, or, if it's the only pane, moves on to the most recently 
 session.
 
 If the tmux server itself ends under its clients, as in a crash or with `kill-server`,
-every pane keeps its place and waits for the session it showed, offering to reattach.
-Once sessions are back, started again by hand or by a plugin such as tmux-resurrect,
-Reattach, or Reattach All, returns each waiting pane to its session, found by its name,
-and leaves the others waiting until they're back, or the pane shows something else or
-closes. A pane restored at start whose session isn't running waits the same way. A
-server that's the resumable build of tmux is started again at once, taking up its
+or a remote host goes out of reach, every pane keeps its place and waits for the
+session it showed. Once it's back, started again by hand or by a plugin such as
+tmux-resurrect, or its host is reachable again, the pane returns to it by itself, found
+by its name; until then it waits, through restarts of the application too, unless a
+session is dropped on it or it closes. Reattach, or Reattach All, looks at once. A pane
+restored at start whose session isn't running waits the same way. A server that's the
+resumable build of tmux is started again at once, taking up its
 sessions with their IDs, and the panes return to them by themselves.
 
 ## Sessions that need attention
