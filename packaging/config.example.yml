@@ -99,9 +99,9 @@ ssh:
   ask-for-passphrases: true
   # Whether remote hosts are reached through the application's agent, a small program it
   # installs on the host, in ~/.cache/tmux-tabbed-terminal, and runs over one ssh
-  # connection, which then carries every command and terminal. auto uses it where ssh
-  # can't share one connection between commands, as on Windows; always and never choose.
-  # Without it, ssh shares a connection with ControlMaster where it can.
+  # connection, which then carries every command and terminal. auto, the default, and
+  # always use it; never doesn't. Without it, ssh shares a connection with ControlMaster
+  # where it can, and each pane logs in with its own ssh.
   agent: auto
 
 keyboard:

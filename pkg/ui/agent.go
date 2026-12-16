@@ -27,12 +27,13 @@ func (a *App) useAgent() bool {
 		return *a.state.UseAgent
 	}
 	switch a.cfg.SSH.Agent {
-	case agentAlways:
-		return true
 	case agentNever:
 		return false
 	default:
-		return noConnectionSharing()
+		// Even where ssh shares a connection, the agent's one connection carries the panes'
+		// terminals too, so attaching many panes at once, as Reattach All does, doesn't log
+		// in once for each, which a busy host's sshd turns away past its MaxStartups.
+		return true
 	}
 }
 

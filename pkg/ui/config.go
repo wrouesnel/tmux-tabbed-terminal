@@ -166,9 +166,9 @@ type SSHConfig struct {
 	AskForPassphrases bool `yaml:"ask-for-passphrases"`
 	// Agent says whether remote hosts are reached through the application's agent, a
 	// program it runs on the host over one ssh connection, which then carries every
-	// command and terminal: "auto" uses it where ssh can't share one connection between
-	// commands, as on Windows; "always" and "never" choose either way. Without it, ssh
-	// shares one connection with ControlMaster where it can. Preferences changes it, and
+	// command and terminal: "auto", the default, and "always" use it, and "never" doesn't.
+	// Without it, ssh shares one connection with ControlMaster where it can, and each pane
+	// logs in with its own ssh. Preferences changes it, and
 	// that choice is remembered.
 	Agent string `yaml:"agent"`
 }

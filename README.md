@@ -561,8 +561,7 @@ panes already attached to its sessions running.
 
 ### The agent
 
-Windows' ssh can't share one connection between commands, so on Windows the application
-reaches a host through its agent, `ttt-agent`: a small static program it installs on the
+The application reaches a host through its agent, `ttt-agent`: a small static program it installs on the
 host, in `~/.cache/tmux-tabbed-terminal/agent/`, and runs over one ssh connection, which
 then carries everything: polling, previews, downloads, uploads, and the terminals of panes. It
 also watches previewed files, so they reload as soon as they change instead of being
@@ -573,11 +572,16 @@ macOS, on amd64 and arm64, and the application only talks to one of its own vers
 an upgrade installs a new one; agents unused for a month are removed. Hosts reached
 through another run their ssh on the first host, through its agent.
 
-`ssh.agent` chooses: `auto`, the default, uses the agent on Windows, `never` doesn't use
-it, and `always` uses it on Linux too, for remote commands and previews (panes there keep their own ssh, as VTE
-reads only its own pty). On Linux, "Reach remote hosts through the agent" in Preferences
-chooses too, from the next start. On a host there's no agent for, Windows connects once per
-command. The two ends multiplex calls over the ssh connection with
+Because panes' terminals share that connection, attaching many at once, as Reattach All
+does, doesn't log in to the host once for each pane: a busy host's sshd turns logins away
+once more than its `MaxStartups` (10 by default) are under way, and with ControlMaster its
+`MaxSessions` (10 by default) caps the panes sharing one connection.
+
+`ssh.agent` chooses: `auto`, the default, and `always` use the agent, and `never` doesn't:
+ssh then shares a connection with ControlMaster for commands, and each pane runs its own
+ssh. Windows always uses it, as its ssh can't share one connection between commands. On
+Linux, "Reach remote hosts through the agent" in Preferences chooses too, from the next
+start. On a host there's no agent for, Windows connects once per command. The two ends multiplex calls over the ssh connection with
 [stdiomux](https://github.com/wrouesnel/stdiomux), a yamux that keeps typing in a pane
 quick while a download shares the connection; the calls are described in
 [`pkg/agent/protocol.go`](pkg/agent/protocol.go).

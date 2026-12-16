@@ -10,7 +10,7 @@ func TestUseAgent(t *testing.T) {
 		chosen *bool
 		want   bool
 	}{
-		{"auto", agentAuto, nil, noConnectionSharing()},
+		{"auto", agentAuto, nil, true},
 		{"always", agentAlways, nil, true},
 		{"never", agentNever, nil, false},
 		{"chosen over never", agentNever, &yes, true},

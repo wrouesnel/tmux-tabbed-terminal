@@ -166,6 +166,10 @@ func (c Color) native() C.GdkRGBA {
 // Terminal is a VteTerminal widget.
 type Terminal struct {
 	*gtk.Widget
+	// link carries the terminal's pty to a program on another pty, if StartPty started one.
+	link *ptyLink
+	// sizeWatched is whether the terminal's size changes are passed on to such a program.
+	sizeWatched bool
 }
 
 // New creates a terminal widget.
@@ -194,39 +198,14 @@ func takeError(gerr *C.GError) error {
 	return errors.New(C.GoString(gerr.message))
 }
 
-// StartPty can't attach VTE to a program on another pty: VTE reads its own pty.
-func (t *Terminal) StartPty(Pty) (string, error) {
-	return "", ErrStartPtyUnsupported
-}
-
 // Start runs cmd on a new pty attached to the terminal, as the session leader with the
-// pty as its controlling terminal. It returns the path of the pty's tty. The caller
-// waits for the process.
+// pty as its controlling terminal, closing any program it was running on another pty. It
+// returns the path of the pty's tty. The caller waits for the process.
 func (t *Terminal) Start(cmd *exec.Cmd) (string, error) {
-	var gerr *C.GError
-	pty := C.vte_pty_new_sync(C.VTE_PTY_DEFAULT, nil, &gerr)
-	if pty == nil {
-		return "", errors.Wrap(takeError(gerr), "vte_pty_new_sync")
-	}
-	// The terminal keeps its own reference.
-	defer C.g_object_unref(C.gpointer(pty))
-	C.vte_terminal_set_pty(t.native(), pty)
-
-	masterFd := int(C.vte_pty_get_fd(pty))
-	// VTE before 0.54, as on RHEL 8, leaves the pty locked until its own child setup,
-	// which this doesn't use: unlock it, as unlockpt does.
-	if err := unix.IoctlSetPointerInt(masterFd, unix.TIOCSPTLCK, 0); err != nil {
-		return "", errors.Wrap(err, "unlocking the pty")
-	}
-	ptyNum, err := unix.IoctlGetUint32(masterFd, unix.TIOCGPTN)
+	t.closeLink()
+	slave, ttyPath, err := t.newPty()
 	if err != nil {
-		return "", errors.Wrap(err, "TIOCGPTN")
-	}
-	ttyPath := fmt.Sprintf("/dev/pts/%d", ptyNum)
-
-	slave, err := os.OpenFile(ttyPath, os.O_RDWR|syscall.O_NOCTTY, 0)
-	if err != nil {
-		return "", errors.Wrap(err, "opening pty slave")
+		return "", err
 	}
 	defer slave.Close()
 
@@ -236,6 +215,36 @@ func (t *Terminal) Start(cmd *exec.Cmd) (string, error) {
 		return "", errors.Wrapf(err, "starting %s", cmd.Path)
 	}
 	return ttyPath, nil
+}
+
+// newPty gives the terminal a new pty, and opens and returns its tty, with its path.
+func (t *Terminal) newPty() (*os.File, string, error) {
+	var gerr *C.GError
+	pty := C.vte_pty_new_sync(C.VTE_PTY_DEFAULT, nil, &gerr)
+	if pty == nil {
+		return nil, "", errors.Wrap(takeError(gerr), "vte_pty_new_sync")
+	}
+	// The terminal keeps its own reference.
+	defer C.g_object_unref(C.gpointer(pty))
+	C.vte_terminal_set_pty(t.native(), pty)
+
+	masterFd := int(C.vte_pty_get_fd(pty))
+	// VTE before 0.54, as on RHEL 8, leaves the pty locked until its own child setup,
+	// which this doesn't use: unlock it, as unlockpt does.
+	if err := unix.IoctlSetPointerInt(masterFd, unix.TIOCSPTLCK, 0); err != nil {
+		return nil, "", errors.Wrap(err, "unlocking the pty")
+	}
+	ptyNum, err := unix.IoctlGetUint32(masterFd, unix.TIOCGPTN)
+	if err != nil {
+		return nil, "", errors.Wrap(err, "TIOCGPTN")
+	}
+	ttyPath := fmt.Sprintf("/dev/pts/%d", ptyNum)
+
+	slave, err := os.OpenFile(ttyPath, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return nil, "", errors.Wrap(err, "opening pty slave")
+	}
+	return slave, ttyPath, nil
 }
 
 // OnContentsChanged calls fn whenever the visible contents change.
@@ -439,5 +448,6 @@ func (t *Terminal) Size() (int, int) {
 	return int(C.vte_terminal_get_column_count(t.native())), int(C.vte_terminal_get_row_count(t.native()))
 }
 
-// StartPtySupported says StartPty doesn't work: VTE reads its own pty.
-const StartPtySupported = false
+// StartPtySupported says StartPty works: VTE reads its own pty, which is linked to the
+// program's.
+const StartPtySupported = true
