@@ -51,8 +51,8 @@ or split the window to watch several sessions side by side.
   in them running, and panes here reconnect by themselves; where the resumable build is
   installed already, Make Resumable… does just that, saying first how many sessions and
   panes move, and whether sudo is needed. Switching needs 3.8-r3 or later, whose
-  `adopt-server` keeps every program running if something fails partway; with an older
-  build it isn't offered. While a server is being switched, which `adopt-server` marks
+  `adopt-server` keeps every program running if something fails partway; where an older
+  build is installed, Make Resumable… offers to upgrade it first. While a server is being switched, which `adopt-server` marks
   with `<socket>.d/adopting`, the application leaves it alone: it doesn't poll it or
   attach to it, and its panes wait, whoever started the switch. Should the resumable
   server fail to restore the sessions, it keeps their programs in a session named

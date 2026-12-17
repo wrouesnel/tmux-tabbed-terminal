@@ -17,7 +17,7 @@ import (
 )
 
 // Release is the release of the resumable build installed as a static binary.
-const Release = "3.8-r2"
+const Release = "3.8-r3"
 
 // Project is where the resumable build is published, and says how to install it by hand
 // and take it out again.

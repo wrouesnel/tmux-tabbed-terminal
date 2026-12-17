@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"fmt"
 	"html"
 	"runtime"
 	"slices"
@@ -214,11 +213,11 @@ func (w *Window) offerTmuxInstall(p *Pane, hostName string) {
 	}
 	runAsync(w.app, func(ctx context.Context) (found, error) {
 		adoption, err := h.client.CheckAdoption(ctx)
-		if err != nil || adoption.OK || adoption.Code != "" {
+		if err != nil || (adoption.OK && !olderThanSafe(adoption)) || adoption.Code != "" {
 			return found{adoption: adoption}, err
 		}
 		host, err := tmuxinstall.Probe(ctx, tmuxinstall.Runner(hostRunner(h)))
-		return found{host: host}, err
+		return found{host: host, adoption: adoption}, err
 	}, func(f found, err error) {
 		title := "Could not make tmux resumable on " + hostName
 		if err != nil {
@@ -227,14 +226,7 @@ func (w *Window) offerTmuxInstall(p *Pane, hostName string) {
 		}
 		var plan tmuxinstall.Plan
 		switch {
-		case f.adoption.OK && tmux.ResumableRevision(f.adoption.Version) < tmux.SafeAdoptRevision:
-			w.showInfo(title, "The resumable build installed there is older than "+safeAdoptVersion()+
-				", which is needed to switch a running server safely: older builds can't switch servers "+
-				"with many panes, and can lose every program if the old server fails partway. Install "+
-				safeAdoptVersion()+" or later there first. Servers started from the installed build "+
-				"survive a crash already.")
-			return
-		case f.adoption.OK:
+		case f.adoption.OK && !olderThanSafe(f.adoption):
 			if !w.confirmAdopt(hostName, f.adoption) {
 				return
 			}
@@ -252,7 +244,8 @@ func (w *Window) offerTmuxInstall(p *Pane, hostName string) {
 					"It's built for Linux on x86-64 and ARM64. "+tmuxinstall.Project+" says how to build it.")
 				return
 			}
-			install, adopt := w.confirmTmuxInstall(hostName, plan)
+			// A build too old to switch servers safely is upgraded first.
+			install, adopt := w.confirmTmuxInstall(hostName, plan, olderThanSafe(f.adoption))
 			if !install {
 				return
 			}
@@ -347,9 +340,17 @@ func plural(n int, one, many string) string {
 	return strconv.Itoa(n) + " " + many
 }
 
+// olderThanSafe reports whether adopt-server, which can switch the server, is of a
+// resumable build too old to switch it safely: older builds can't switch servers with
+// many panes, and can lose every program if the old server fails partway.
+func olderThanSafe(a tmux.Adoption) bool {
+	return a.OK && tmux.ResumableRevision(a.Version) < tmux.SafeAdoptRevision
+}
+
 // confirmTmuxInstall asks whether to install the resumable build of tmux on a host as
-// a plan says, and whether to switch the running server to it then.
-func (w *Window) confirmTmuxInstall(hostName string, plan tmuxinstall.Plan) (install, adopt bool) {
+// a plan says, or upgrade the one there, too old to switch a server safely, and whether
+// to switch the running server to it then.
+func (w *Window) confirmTmuxInstall(hostName string, plan tmuxinstall.Plan, upgrade bool) (install, adopt bool) {
 	where := "on " + hostName
 	if hostName == LocalHost {
 		where = "on this computer"
@@ -361,10 +362,17 @@ func (w *Window) confirmTmuxInstall(hostName string, plan tmuxinstall.Plan) (ins
 			sudoNote = ", where sudo asks for your password"
 		}
 	}
+	question, intro := "Install the resumable build of tmux "+where+"?", "It comes from "
+	if upgrade {
+		question = "Upgrade the resumable build of tmux " + where + "?"
+		intro = "The build installed there can't switch a running server safely: it can't switch one " +
+			"with many panes, and can lose every program if the old server fails partway. " +
+			tmuxinstall.Release + " can. It comes from "
+	}
 	dlg := gtk.MessageDialogNew(w.window, gtk.DIALOG_MODAL|gtk.DIALOG_DESTROY_WITH_PARENT,
-		gtk.MESSAGE_QUESTION, gtk.BUTTONS_NONE, "%s", "Install the resumable build of tmux "+where+"?")
+		gtk.MESSAGE_QUESTION, gtk.BUTTONS_NONE, "%s", question)
 	defer dlg.Destroy()
-	dlg.FormatSecondaryMarkup("%s", "It comes from "+html.EscapeString(plan.Source)+
+	dlg.FormatSecondaryMarkup("%s", html.EscapeString(intro+plan.Source)+
 		". These run in a new session"+sudoNote+":\n<tt>"+html.EscapeString(commands)+
 		"</tt>\n\nServers started after the install survive a crash. The one running now can be "+
 		"switched to it too, keeping its sessions and the programs in them running. Until it is, "+
@@ -381,16 +389,14 @@ func (w *Window) confirmTmuxInstall(hostName string, plan tmuxinstall.Plan) (ins
 		adoptCheck.Show()
 	}
 	_, _ = dlg.AddButton("_Cancel", gtk.RESPONSE_CANCEL)
-	if btn, err := dlg.AddButton("_Install", gtk.RESPONSE_ACCEPT); err == nil {
+	label := "_Install"
+	if upgrade {
+		label = "_Upgrade"
+	}
+	if btn, err := dlg.AddButton(label, gtk.RESPONSE_ACCEPT); err == nil {
 		addClass(btn, "suggested-action")
 	}
 	dlg.SetDefaultResponse(gtk.RESPONSE_ACCEPT)
 	install = dlg.Run() == gtk.RESPONSE_ACCEPT
 	return install, install && adoptCheck.GetActive()
-}
-
-// safeAdoptVersion is the first version of the resumable build which switches a running
-// server safely.
-func safeAdoptVersion() string {
-	return fmt.Sprintf("3.8-r%d", tmux.SafeAdoptRevision)
 }
