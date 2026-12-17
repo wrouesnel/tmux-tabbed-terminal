@@ -159,8 +159,8 @@ func newWindow(app *App) *Window {
 	return w
 }
 
-// buildHeaderBar builds the title bar: the sidebar toggle on the left, split and the
-// menu on the right. New sessions are made from the session list.
+// buildHeaderBar builds the title bar: the sidebar toggle and new page on the left, split
+// and the menu on the right. New sessions are made from the session list.
 func (w *Window) buildHeaderBar() *gtk.HeaderBar {
 	hb, _ := gtk.HeaderBarNew()
 	hb.SetShowCloseButton(true)
@@ -173,6 +173,11 @@ func (w *Window) buildHeaderBar() *gtk.HeaderBar {
 	sidebarBtn.SetActionName("win.show-sidebar")
 	sidebarBtn.SetTooltipText("Show Sessions (Ctrl+Shift+S)")
 	hb.PackStart(sidebarBtn)
+
+	pageBtn, _ := gtk.ButtonNewFromIconName(firstIcon("tab-new-symbolic", "list-add-symbolic"), gtk.ICON_SIZE_BUTTON)
+	pageBtn.SetActionName("win.new-page")
+	pageBtn.SetTooltipText("New Page (Ctrl+Shift+P)")
+	hb.PackStart(pageBtn)
 
 	menuBtn, _ := gtk.MenuButtonNew()
 	menuIcon, _ := gtk.ImageNewFromIconName("open-menu-symbolic", gtk.ICON_SIZE_BUTTON)
@@ -243,6 +248,8 @@ func (w *Window) installActions() {
 	add("close-pane", func() { w.closePaneAsked(w.activePane) })
 	add("undo-layout", w.UndoLayout)
 	add("new-page", w.NewPage)
+	add("save-layout", w.SaveLayout)
+	add("open-layout", w.OpenLayout)
 	add("next-page", func() { w.cyclePage(1) })
 	add("prev-page", func() { w.cyclePage(-1) })
 	add("rename-page", func() { w.renamePage(w.page) })

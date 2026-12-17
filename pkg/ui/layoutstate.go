@@ -183,7 +183,7 @@ func (s *split) restoreRatio(ratio float64) {
 func (w *Window) awaitSession(p *Pane, host, name string) {
 	h := w.app.host(host)
 	if h == nil {
-		p.showEmpty("Host removed", fmt.Sprintf("“%s” was on %s, which is no longer listed.", name, host), false)
+		p.showEmpty("Host not listed", fmt.Sprintf("“%s” was on %s, which isn’t one of the hosts listed.", name, host), false)
 		return
 	}
 	p.want = wantedSession{host: host, name: name}

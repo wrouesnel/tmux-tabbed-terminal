@@ -206,7 +206,8 @@ or split the window to watch several sessions side by side.
   screen, with the session list hidden.
 * **Pages.** A window can have several pages, each its own arrangement of split panes
   showing any sessions from any hosts, such as one page for builds and one for agents.
-  New Page (Ctrl+Shift+P) adds one; a strip of page tabs then shows above the panes, each
+  New Page (the button beside Show Sessions in the title bar, or Ctrl+Shift+P) adds one
+  at the end; a strip of page tabs then shows above the panes, each
   with how many sessions it shows, and an orange count of those that need
   [attention](#sessions-that-need-attention). Click a tab, or press Ctrl+Alt+PgUp and
   Ctrl+Alt+PgDn, to switch pages; drag one along the strip to reorder the pages;
@@ -226,6 +227,13 @@ or split the window to watch several sessions side by side.
   waiting, out of reach or detached keep their sessions in what's saved. They're saved within a few seconds of a change
   as well as on closing, so a crash loses little. Turn it off with
   `behaviour.restore-windows: false`.
+* **Layout files.** Save Layout… in the menu saves the open windows, with their pages,
+  splits and the sessions in them, to a YAML file, to keep as a backup or pass to
+  someone else. Open Layout… opens a file's windows beside those already open, their
+  panes waiting for their sessions as at a start. Sessions are named by host and session
+  name, and `local` is the computer opening the file. The state file the windows are
+  kept in between runs, `~/.local/state/tmux-tabbed-terminal/state.yml`, opens as a
+  layout too.
 * **Scrolling.** The mouse wheel scrolls tmux's history, speeding up the faster the wheel
   spins. A scrollbar beside each terminal shows where you are in tmux's history (not
   the terminal's, which tmux redraws in place) and scrolls it when dragged. Both work
