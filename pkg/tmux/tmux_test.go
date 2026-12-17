@@ -1046,3 +1046,36 @@ func TestServerExe(t *testing.T) {
 		t.Fatalf("snapshot on a new server: %v, %v", snap, err)
 	}
 }
+
+// TestNewWindowAtEnd checks a new window goes after the last, not into a gap a closed
+// window left between others.
+func TestNewWindowAtEnd(t *testing.T) {
+	ctx := context.Background()
+	c := newTestClient(t)
+	id, err := c.NewSession(ctx, "end", "")
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	gap, err := c.NewWindow(ctx, id, "")
+	if err != nil {
+		t.Fatalf("NewWindow: %v", err)
+	}
+	if _, err := c.NewWindow(ctx, id, ""); err != nil {
+		t.Fatalf("NewWindow: %v", err)
+	}
+	if out, err := tmux.Command(ctx, c.Argv("kill-window", "-t", gap)).CombinedOutput(); err != nil {
+		t.Fatalf("kill-window: %v: %s", err, out)
+	}
+	win, err := c.NewWindow(ctx, id, "")
+	if err != nil {
+		t.Fatalf("NewWindow: %v", err)
+	}
+	snap, err := c.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows := snap.Session(id).Windows
+	if got := windows[len(windows)-1].ID; got != win {
+		t.Errorf("the last window is %s, not the new one, %s: %+v", got, win, windows)
+	}
+}

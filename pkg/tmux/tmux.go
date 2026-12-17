@@ -1305,8 +1305,16 @@ func (c *Client) ShowBuffer(ctx context.Context, name string) (string, error) {
 // NewWindow creates a window at the end of a session, makes it the session's current
 // window and returns its ID. An empty dir starts it in the session's directory.
 func (c *Client) NewWindow(ctx context.Context, session string, dir string) (string, error) {
-	// session: is the next free index in the session.
+	// "session:" would be the lowest free index, which may be between windows: the new
+	// one goes after the last.
+	ids, err := c.run(ctx, "list-windows", "-t", session, "-F", "#{window_id}")
+	if err != nil {
+		return "", err
+	}
 	args := []string{"new-window", "-t", session + ":", "-P", "-F", "#{window_id}"}
+	if fields := strings.Fields(ids); len(fields) > 0 {
+		args = []string{"new-window", "-a", "-t", fields[len(fields)-1], "-P", "-F", "#{window_id}"}
+	}
 	if dir != "" {
 		args = append(args, "-c", c.ServerPath(ctx, dir))
 	}

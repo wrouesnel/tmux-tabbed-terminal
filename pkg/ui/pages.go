@@ -267,12 +267,12 @@ func (w *Window) addPage(name string, first node, at int) *page {
 	return pg
 }
 
-// NewPage adds an empty page after the current one and shows it.
+// NewPage adds an empty page after the last and shows it.
 func (w *Window) NewPage() {
 	w.recordLayout()
 	first := newPane(w)
 	first.showEmpty("Empty page", "Choose a session from the list, or start a new one.", false)
-	w.showPage(w.addPage("", first, slices.Index(w.pages, w.page)+1))
+	w.showPage(w.addPage("", first, len(w.pages)))
 	first.Focus()
 }
 
