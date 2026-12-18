@@ -210,8 +210,11 @@ or split the window to watch several sessions side by side.
   at the end; a strip of page tabs then shows above the panes, each
   with how many sessions it shows, and an orange count of those that need
   [attention](#sessions-that-need-attention). Click a tab, or press Ctrl+Alt+PgUp and
-  Ctrl+Alt+PgDn, to switch pages; drag one along the strip to reorder the pages;
-  double-click or right-click one to rename it, and right-click it to close it, which
+  Ctrl+Alt+PgDn, to switch pages; drag one along the strip to reorder the pages,
+  onto another window's strip, or onto another window, to move the page there, or out
+  of every window, to move it to a new one. Drag a session from the list onto the strip
+  to open it on a new page of its own; while a page or a session is dragged, every
+  window shows its strip, even with one page. Double-click or right-click one to rename it, and right-click it to close it, which
   leaves its sessions running. A session can be on
   several pages. Clicking a session in the list that's on another page, and not this
   one, goes to that page; the blue edge in the list marks the sessions on the page shown.
@@ -227,10 +230,13 @@ or split the window to watch several sessions side by side.
   waiting, out of reach or detached keep their sessions in what's saved. They're saved within a few seconds of a change
   as well as on closing, so a crash loses little. Turn it off with
   `behaviour.restore-windows: false`.
-* **Layout files.** Save Layout… in the menu saves the open windows, with their pages,
-  splits and the sessions in them, to a YAML file, to keep as a backup or pass to
-  someone else. Open Layout… opens a file's windows beside those already open, their
-  panes waiting for their sessions as at a start. Sessions are named by host and session
+* **Saved layouts.** Save Layout in the menu (Ctrl+Shift+L) saves the open windows, with
+  their pages, splits and the sessions in them, as the saved layout, in
+  `~/.local/share/tmux-tabbed-terminal/layouts/saved.yml`, replacing the one before;
+  Open Saved Layout opens its windows again. Save Layout As… saves them to a YAML file
+  you choose instead, to keep as a backup or pass to someone else, and Open Layout…
+  opens one. Layouts open beside the windows already open, their panes waiting for their
+  sessions as at a start. Sessions are named by host and session
   name, and `local` is the computer opening the file. The state file the windows are
   kept in between runs, `~/.local/state/tmux-tabbed-terminal/state.yml`, opens as a
   layout too.
@@ -357,6 +363,7 @@ also in the main menu.
 | Ctrl+Shift+P | New page |
 | Ctrl+Alt+Page Down / Ctrl+Alt+Page Up | Next / previous page |
 | Ctrl+Shift+Z | Undo the last change to the window's layout |
+| Ctrl+Shift+L | Save the open windows as the saved layout |
 | Ctrl+Shift+R | Rename the focused pane's session |
 | Ctrl+Shift+C / Ctrl+Shift+V | Copy / paste |
 | Ctrl+plus / Ctrl+minus / Ctrl+0 | Zoom in / out / reset |

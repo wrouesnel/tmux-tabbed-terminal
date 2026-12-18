@@ -104,10 +104,8 @@ type Window struct {
 	// resumableWarned is refresh's scratch space too: the hosts a pane warns don't
 	// survive a crash of their tmux server.
 	resumableWarned map[string]bool
-	// undo holds the window's layouts before its last changes, the last last, and
-	// dragPage the page whose tab is being dragged.
-	undo     []layoutSnapshot
-	dragPage *page
+	// undo holds the window's layouts before its last changes, the last last.
+	undo []layoutSnapshot
 }
 
 func newWindow(app *App) *Window {
@@ -249,6 +247,8 @@ func (w *Window) installActions() {
 	add("undo-layout", w.UndoLayout)
 	add("new-page", w.NewPage)
 	add("save-layout", w.SaveLayout)
+	add("save-layout-as", w.SaveLayoutAs)
+	add("open-saved-layout", w.OpenSavedLayout)
 	add("open-layout", w.OpenLayout)
 	add("next-page", func() { w.cyclePage(1) })
 	add("prev-page", func() { w.cyclePage(-1) })

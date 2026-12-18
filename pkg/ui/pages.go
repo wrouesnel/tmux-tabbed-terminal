@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 
@@ -94,15 +93,27 @@ func (w *Window) newPageTab(pg *page) *pageTab {
 	t.attention.SetNoShowAll(true)
 	t.attention.Hide()
 	t.button.Connect("clicked", func() { w.showPage(pg) })
-	// Tabs are dragged along the strip to reorder the pages.
+	// Tabs are dragged along the strip to reorder the pages, to another window's strip,
+	// or out of the window, to move the page.
 	t.button.DragSourceSet(gdk.BUTTON1_MASK, pageDragTargets(), gdk.ACTION_MOVE)
 	t.button.Connect("drag-begin", func(_ interface{}, ctx interface{}) {
-		w.dragPage = pg
+		w.app.dragPage, w.app.dragFrom = pg, w
 		gtkx.DragSetIconName(ctx, "view-paged-symbolic")
+		w.app.showDropStrips()
+	})
+	t.button.Connect("drag-failed", func(_ interface{}, _ interface{}, result interface{}) bool {
+		if w.app.dragPage != pg || enumValue(result) != dragResultNoTarget {
+			return false
+		}
+		x, y, ok := pointerPosition()
+		if !ok {
+			return false
+		}
+		return w.dropPageOutside(pg, x, y)
 	})
 	t.button.Connect("drag-end", func() {
-		w.dragPage = nil
-		w.showPageDrop(-1)
+		w.app.dragPage, w.app.dragFrom = nil, nil
+		w.app.showDropStrips()
 	})
 	t.button.Connect("button-press-event", func(_ interface{}, ev *gdk.Event) bool {
 		b := gdk.EventButtonNewFromEvent(ev)
@@ -127,7 +138,7 @@ func (t *pageTab) update(name string, sessions, asking int, current bool) {
 	}
 	if !was.set || was.sessions != sessions {
 		t.count.SetText(strconv.Itoa(sessions))
-		t.button.SetTooltipText(fmt.Sprintf("%s: %d sessions", name, sessions))
+		t.button.SetTooltipText(name + ": " + plural(sessions, "session", "sessions"))
 	}
 	if !was.set || was.asking != asking {
 		t.attention.SetText(strconv.Itoa(asking))
@@ -140,8 +151,8 @@ func (t *pageTab) update(name string, sessions, asking int, current bool) {
 	t.shown.set, t.shown.name, t.shown.sessions, t.shown.asking, t.shown.current = true, name, sessions, asking, current
 }
 
-// pageDragTarget is the drag type of a page tab dragged along the strip. Drops come only
-// from the same window, which knows the page, so no data is transferred.
+// pageDragTarget is the drag type of a page tab dragged along a strip. Drops come only
+// from the application, which knows the page, so no data is transferred.
 const pageDragTarget = "application/x-tmux-tabbed-terminal-page"
 
 func pageDragTargets() []gtk.TargetEntry {
@@ -152,27 +163,38 @@ func pageDragTargets() []gtk.TargetEntry {
 	return []gtk.TargetEntry{*te}
 }
 
-// takePageDrops has the strip take page tabs dropped anywhere on it, at the gap nearest
-// the pointer, marked while one is dragged over it.
+// takePageDrops has the strip take page tabs, from this window or another, and sessions
+// dropped anywhere on it, at the gap nearest the pointer, marked while one is dragged
+// over it. A session dropped opens on a new page there.
 func (w *Window) takePageDrops() {
 	tabs := w.strip.root
-	tabs.DragDestSet(0, pageDragTargets(), gdk.ACTION_MOVE)
+	tabs.DragDestSet(0, append(pageDragTargets(), dragTargets()...), gdk.ACTION_MOVE|dropAction)
 	tabs.Connect("drag-motion", func(_ interface{}, ctx interface{}, x, _ int, time uint) bool {
-		if w.dragPage == nil {
+		action := gdk.ACTION_MOVE
+		switch {
+		case w.app.dragPage != nil:
+		case w.app.dragKey != "":
+			action = dropAction
+		default:
 			gtkx.DragStatus(ctx, 0, time)
 			return false
 		}
 		w.showPageDrop(w.pageGapAt(x))
-		gtkx.DragStatus(ctx, gdk.ACTION_MOVE, time)
+		gtkx.DragStatus(ctx, action, time)
 		return true
 	})
 	tabs.Connect("drag-leave", func() { w.showPageDrop(-1) })
 	tabs.Connect("drag-drop", func(_ interface{}, ctx interface{}, x, _ int, time uint) bool {
-		pg, gap := w.dragPage, w.pageGapAt(x)
-		gtkx.DragFinish(ctx, pg != nil, time)
+		pg, from, key, gap := w.app.dragPage, w.app.dragFrom, w.app.dragKey, w.pageGapAt(x)
+		gtkx.DragFinish(ctx, pg != nil || key != "", time)
 		w.showPageDrop(-1)
-		if pg != nil {
+		switch {
+		case pg != nil && from == w:
 			glib.IdleAdd(func() { w.movePage(pg, gap) })
+		case pg != nil && from != nil:
+			glib.IdleAdd(func() { from.movePageTo(pg, w, gap) })
+		case key != "":
+			glib.IdleAdd(func() { w.newPageFor(key, gap) })
 		}
 		return true
 	})
@@ -263,7 +285,7 @@ func (w *Window) addPage(name string, first node, at int) *page {
 	w.pages = slices.Insert(w.pages, at, pg)
 	w.strip.tabs.PackStart(pg.tab.button, false, false, 0)
 	w.strip.tabs.ReorderChild(pg.tab.button, at)
-	w.strip.root.SetVisible(len(w.pages) > 1)
+	w.showStrip()
 	return pg
 }
 
@@ -355,7 +377,7 @@ func (w *Window) closePage(pg *page) {
 	w.pages = slices.Delete(w.pages, i, i+1)
 	w.pageStack.Remove(pg.layout.area)
 	w.strip.tabs.Remove(pg.tab.button)
-	w.strip.root.SetVisible(len(w.pages) > 1)
+	w.showStrip()
 	w.refresh()
 }
 

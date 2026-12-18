@@ -76,14 +76,30 @@ func layoutFilter() *gtk.FileFilter {
 	return filter
 }
 
-// SaveLayout saves the open windows, with their pages, splits and sessions, to a file the
-// user chooses.
+// layoutDir is where layouts are saved: the saved layout, and those saved as files, to
+// begin with.
+func layoutDir() string {
+	return filepath.Join(userDir("XDG_DATA_HOME", ".local", "share"), version.Name, "layouts")
+}
+
+// savedLayoutPath is the saved layout, which Save Layout writes without asking where.
+func savedLayoutPath() string {
+	return filepath.Join(layoutDir(), "saved.yml")
+}
+
+// SaveLayout saves the open windows, with their pages, splits and sessions, as the saved
+// layout, replacing the one saved before.
 func (w *Window) SaveLayout() {
-	windows, _ := w.app.describeWindows()
-	if len(windows) == 0 {
-		w.showInfo("Nothing to save", "No window has a session in it.")
+	if err := os.MkdirAll(layoutDir(), 0o700); err != nil { //nolint:mnd // owner only
+		w.showError("Could not save the layout", err.Error())
 		return
 	}
+	w.saveLayoutTo(savedLayoutPath())
+}
+
+// SaveLayoutAs saves the open windows, with their pages, splits and sessions, to a file
+// the user chooses.
+func (w *Window) SaveLayoutAs() {
 	dlg, err := gtk.FileChooserNativeDialogNew("Save Layout", w.window, gtk.FILE_CHOOSER_ACTION_SAVE,
 		"_Save", "_Cancel")
 	if err != nil {
@@ -92,13 +108,31 @@ func (w *Window) SaveLayout() {
 	dlg.AddFilter(layoutFilter())
 	dlg.SetDoOverwriteConfirmation(true)
 	dlg.SetCurrentName("layout_" + time.Now().Format("2006-01-02") + ".yml")
-	if home, err := os.UserHomeDir(); err == nil {
-		dlg.SetCurrentFolder(home)
-	}
+	dlg.SetCurrentFolder(layoutFolder())
 	response := dlg.Run()
 	path := dlg.GetFilename()
 	dlg.Destroy()
 	if response != int(gtk.RESPONSE_ACCEPT) || path == "" {
+		return
+	}
+	w.saveLayoutTo(path)
+}
+
+// layoutFolder is the folder layout files are chosen in to begin with: the layouts
+// folder, made if it isn't there.
+func layoutFolder() string {
+	if err := os.MkdirAll(layoutDir(), 0o700); err == nil { //nolint:mnd // owner only
+		return layoutDir()
+	}
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+// saveLayoutTo saves the open windows to a layout file.
+func (w *Window) saveLayoutTo(path string) {
+	windows, _ := w.app.describeWindows()
+	if len(windows) == 0 {
+		w.showInfo("Nothing to save", "No window has a session in it.")
 		return
 	}
 	if err := writeLayout(path, windows); err != nil {
@@ -107,6 +141,15 @@ func (w *Window) SaveLayout() {
 		return
 	}
 	w.flashStatus("Saved " + plural(len(windows), "window", "windows") + " to " + path)
+}
+
+// OpenSavedLayout opens the windows of the saved layout, beside those open.
+func (w *Window) OpenSavedLayout() {
+	if _, err := os.Stat(savedLayoutPath()); errors.Is(err, os.ErrNotExist) {
+		w.showInfo("No layout saved yet", "Save Layout saves the open windows, to open again here.")
+		return
+	}
+	w.openLayoutFrom(savedLayoutPath())
 }
 
 // OpenLayout opens the windows of a layout file the user chooses, beside those open. Their
@@ -118,15 +161,19 @@ func (w *Window) OpenLayout() {
 		return
 	}
 	dlg.AddFilter(layoutFilter())
-	if home, err := os.UserHomeDir(); err == nil {
-		dlg.SetCurrentFolder(home)
-	}
+	dlg.SetCurrentFolder(layoutFolder())
 	response := dlg.Run()
 	path := dlg.GetFilename()
 	dlg.Destroy()
 	if response != int(gtk.RESPONSE_ACCEPT) || path == "" {
 		return
 	}
+	w.openLayoutFrom(path)
+}
+
+// openLayoutFrom opens the windows of a layout file beside those open. Their panes wait
+// for their sessions as at a start.
+func (w *Window) openLayoutFrom(path string) {
 	windows, err := readLayout(path)
 	if err != nil {
 		w.showError("Could not open "+filepath.Base(path), err.Error())

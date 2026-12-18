@@ -120,6 +120,9 @@ type App struct {
 	quitting bool
 	// dragKey is the session being dragged from a session list, or "".
 	dragKey string
+	// dragPage is the page whose tab is being dragged, and dragFrom its window.
+	dragPage *page
+	dragFrom *Window
 	// passwordUsed are the hosts ssh logged in to with a password, which haven't yet been
 	// offered a key instead.
 	passwordUsed map[string]bool
@@ -996,6 +999,7 @@ func (a *App) saveState() {
 // endDrag clears a finished session drag and its drop highlights.
 func (a *App) endDrag() {
 	a.dragKey = ""
+	a.showDropStrips()
 	for w := range a.windows {
 		for _, p := range w.allPanes() {
 			p.hideDropZone()

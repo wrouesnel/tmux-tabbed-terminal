@@ -161,7 +161,7 @@ func (w *Window) restoreSnapshot(snap layoutSnapshot) {
 	for i, pg := range w.pages {
 		w.strip.tabs.ReorderChild(pg.tab.button, i)
 	}
-	w.strip.root.SetVisible(len(w.pages) > 1)
+	w.showStrip()
 	// Older snapshots name the pages and panes made again by their new ones.
 	for i := range w.undo {
 		w.undo[i].rename(pages, panes)

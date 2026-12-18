@@ -144,6 +144,8 @@ func (w *Window) dragSessions(widget *gtk.Widget, key func() string) {
 	widget.Connect("drag-begin", func(_ interface{}, ctx interface{}) {
 		w.app.dragKey = key()
 		gtkx.DragSetIconName(ctx, "utilities-terminal-symbolic")
+		// A session can be dropped on a window's page strip to open on a page of its own.
+		w.app.showDropStrips()
 	})
 	// A session dropped where nothing takes it, outside the window, opens in a window of
 	// its own. drag-failed comes before drag-end, which clears the dragged session.
