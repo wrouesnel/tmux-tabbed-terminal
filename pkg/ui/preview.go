@@ -22,6 +22,7 @@ import (
 
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/gtkx"
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/markdown"
+	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/vte"
 )
 
 const (
@@ -93,6 +94,9 @@ type hoverPreview struct {
 	engaged bool
 	// hideTimer hides it, once the pointer has been off the link and it for previewGrace.
 	hideTimer glib.SourceHandle
+	// gen is the hoverer's generation it was shown at: while it's the same, nothing else
+	// under the pointer is on its way.
+	gen int
 }
 
 // errPreviewTooBig is returned for a file over previewMaxBytes.
@@ -258,11 +262,6 @@ func newHoverer(win *Window, anchor gtk.IWidget, position func() gtk.PositionTyp
 	return &hoverer{win: win, anchor: anchor, position: position, gone: gone, forgotten: func() {}}
 }
 
-// pointRect is the rectangle of a point, for a preview to point at.
-func pointRect(x, y float64) gdk.Rectangle {
-	return widgetRect(int(x), int(y), 1, 1)
-}
-
 // widgetRect is a rectangle of a widget.
 func widgetRect(x, y, w, h int) gdk.Rectangle {
 	rect := gdk.Rectangle{}
@@ -403,7 +402,7 @@ func (hv *hoverer) pop(hp *hoverPreview, content gtk.IWidget, caption string, op
 	if err != nil {
 		return
 	}
-	hp.popover, hp.pointing = popover, rect
+	hp.popover, hp.pointing, hp.gen = popover, rect, hv.gen
 	addClass(popover, "ttt-hover-preview")
 	popover.SetModal(false)
 	popover.SetPointingTo(rect)
@@ -428,6 +427,12 @@ func (hv *hoverer) pop(hp *hoverPreview, content gtk.IWidget, caption string, op
 	events.Connect("enter-notify-event", func() bool {
 		if hv.preview == hp {
 			hv.keep()
+			if hv.gen != hp.gen {
+				// The pointer crossed another link on its way here: that one's preview
+				// doesn't take this one's place.
+				hv.forget()
+				hp.gen = hv.gen
+			}
 			hp.engaged = true
 			hv.grow(hp)
 		}
@@ -517,8 +522,8 @@ func (hv *hoverer) grow(hp *hoverPreview) {
 		return
 	}
 	hp.grown = true
-	width := min(int(float64(hv.win.window.GetAllocatedWidth())*previewGrownShare), hv.sideRoom())
-	height := int(float64(hv.win.window.GetAllocatedHeight()) * previewGrownShare)
+	width := min(int(float64(hv.win.window.GetAllocatedWidth())*previewGrownShare), hv.sideRoom(hp.pointing))
+	height := min(int(float64(hv.win.window.GetAllocatedHeight())*previewGrownShare), hv.endRoom(hp.pointing))
 	if width <= previewWidth && height <= previewHeight {
 		return
 	}
@@ -539,24 +544,49 @@ func (hv *hoverer) grow(hp *hoverPreview) {
 	})
 }
 
-// sideRoom is how wide a preview shown beside the anchor can be without leaving the
-// window, which would flip it above or below; one shown above or below has the window's
-// width.
-func (hv *hoverer) sideRoom() int {
-	anchor := hv.anchor.ToWidget()
-	winWidth := hv.win.window.GetAllocatedWidth()
-	x, _, err := anchor.TranslateCoordinates(hv.win.window, 0, 0)
-	if err != nil {
-		return winWidth
-	}
+// sideRoom is how wide a preview shown beside rect of the anchor can be without leaving
+// the window, which would flip it to the other side; one shown above or below has the
+// window's width.
+func (hv *hoverer) sideRoom(rect gdk.Rectangle) int {
+	left, right := hv.roomBeside(rect)
 	switch hv.position() {
 	case gtk.POS_LEFT:
-		return x - previewSideMargin
+		return left
 	case gtk.POS_RIGHT:
-		return winWidth - x - anchor.GetAllocatedWidth() - previewSideMargin
+		return right
 	default:
-		return winWidth
+		return hv.win.window.GetAllocatedWidth()
 	}
+}
+
+// endRoom is how tall a preview shown above or below rect of the anchor can be without
+// leaving the window, which would flip it to the other side, away from the pointer and
+// over whatever's there; one shown beside it has the window's height.
+func (hv *hoverer) endRoom(rect gdk.Rectangle) int {
+	winHeight := hv.win.window.GetAllocatedHeight()
+	_, y, err := hv.anchor.ToWidget().TranslateCoordinates(hv.win.window, 0, rect.GetY())
+	if err != nil {
+		return winHeight
+	}
+	switch hv.position() {
+	case gtk.POS_TOP:
+		return y - previewSideMargin
+	case gtk.POS_BOTTOM:
+		return winHeight - y - rect.GetHeight() - previewSideMargin
+	default:
+		return winHeight
+	}
+}
+
+// roomBeside is how wide a preview can be to the left and to the right of rect of the
+// anchor, within the window.
+func (hv *hoverer) roomBeside(rect gdk.Rectangle) (int, int) {
+	winWidth := hv.win.window.GetAllocatedWidth()
+	x, _, err := hv.anchor.ToWidget().TranslateCoordinates(hv.win.window, rect.GetX(), 0)
+	if err != nil {
+		return winWidth, winWidth
+	}
+	return x - previewSideMargin, winWidth - x - rect.GetWidth() - previewSideMargin
 }
 
 // fitTextHeight makes a text preview as tall as its text, up to its maxHeight, so it
@@ -731,10 +761,17 @@ func (hv *hoverer) hideSoon() {
 	if hp == nil || hp.engaged || hp.hideTimer != 0 {
 		return
 	}
+	gen := hv.gen
 	hp.hideTimer = glib.TimeoutAdd(uint(previewGrace/time.Millisecond), func() bool {
 		hp.hideTimer = 0
-		if hv.preview == hp {
+		if hv.preview != hp {
+			return false
+		}
+		if gen == hv.gen {
 			hv.hide()
+		} else {
+			// Another link is under the pointer by now, and its preview may be on its way.
+			hv.drop(hp)
 		}
 		return false
 	})
@@ -801,9 +838,13 @@ func (p *Pane) onMotion(event *gdk.Event) {
 			return
 		}
 	case p.hover.preview != nil:
-		// Off the link with its preview showing: the pointer may be on its way to it.
+		// Off the link with its preview showing: the pointer may be on its way to it, or
+		// on to the next link of a list, whose preview then takes its place.
 		p.hover.hideSoon()
-		return
+		p.hover.forget()
+		if !matched && !readsLines() {
+			return
+		}
 	default:
 		p.hover.hide()
 		if !matched && !readsLines() {
@@ -816,10 +857,52 @@ func (p *Pane) onMotion(event *gdk.Event) {
 			if ok && p.hover.current(gen) {
 				p.hoverSpan = l.span
 				h, _ := p.win.app.lookup(p.SessionKey())
-				p.hover.load(h, l, gen, pointRect(x, y))
+				rect := p.linkRowRect(l, m, matched, col, row)
+				p.hoverSide = p.previewSide(rect)
+				p.hover.load(h, l, gen, rect)
 			}
 		})
 	})
+}
+
+// linkRowRect is the rectangle of the terminal a link takes on the row of a cell of it,
+// for its preview to be shown beside.
+func (p *Pane) linkRowRect(l link, m vte.Match, matched bool, col, row int) gdk.Rectangle {
+	inLink := func(c int) bool {
+		switch {
+		case l.span != cellSpan{}:
+			return l.span.contains(c, row)
+		case matched:
+			other, ok := p.term.MatchAtCell(c, row)
+			return ok && other.Text == m.Text
+		}
+		return false
+	}
+	cols, _ := p.term.Size()
+	first, last := col, col
+	for first > 0 && inLink(first-1) {
+		first--
+	}
+	for last < cols-1 && inLink(last+1) {
+		last++
+	}
+	x, y, _, h := p.term.CellRect(first, row)
+	endX, _, w, _ := p.term.CellRect(last, row)
+	return widgetRect(x, y, endX+w-x, h)
+}
+
+// previewSide is the side of a link's rectangle its preview is shown on: beside it, so the
+// links above and below it in a list stay uncovered for the pointer to move on to, on
+// whichever side has room, or below it when neither does.
+func (p *Pane) previewSide(rect gdk.Rectangle) gtk.PositionType {
+	left, right := p.hover.roomBeside(rect)
+	switch {
+	case right >= previewWidth || (right >= left && right >= previewMinWidth):
+		return gtk.POS_RIGHT
+	case left >= previewMinWidth:
+		return gtk.POS_LEFT
+	}
+	return gtk.POS_BOTTOM
 }
 
 // hidePreview hides the pane's hover preview, and forgets the link under the pointer.

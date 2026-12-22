@@ -285,6 +285,12 @@ func (t *Terminal) CellAt(x, y float64) (int, int) {
 	return int(math.Floor(x / t.fonts.cellW)), int(math.Floor(y / t.fonts.cellH))
 }
 
+// CellRect returns the rectangle of a cell of the screen in the widget.
+func (t *Terminal) CellRect(col, row int) (int, int, int, int) {
+	x, y := math.Floor(float64(col)*t.fonts.cellW), math.Floor(float64(row)*t.fonts.cellH)
+	return int(x), int(y), int(math.Ceil(t.fonts.cellW)), int(math.Ceil(t.fonts.cellH))
+}
+
 // clampedCellAt is CellAt kept on the screen.
 func (t *Terminal) clampedCellAt(x, y float64) (int, int) {
 	col, row := t.CellAt(x, y)

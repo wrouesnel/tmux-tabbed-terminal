@@ -105,6 +105,9 @@ func (t *Terminal) HyperlinkText(ev *gdk.Event) (string, bool) { return t.t.Hype
 // CellAt returns the column and row of the screen at a point in the widget.
 func (t *Terminal) CellAt(x, y float64) (int, int) { return t.t.CellAt(x, y) }
 
+// CellRect returns the rectangle of a cell of the screen in the widget.
+func (t *Terminal) CellRect(col, row int) (int, int, int, int) { return t.t.CellRect(col, row) }
+
 // MatchAtCell returns the AddMatch regex match covering a cell of the screen.
 func (t *Terminal) MatchAtCell(col, row int) (Match, bool) {
 	m, ok := t.t.MatchAtCell(col, row)

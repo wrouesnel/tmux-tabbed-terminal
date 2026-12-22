@@ -83,10 +83,11 @@ type Pane struct {
 	linkTags map[int]linkKind
 	// hover previews the file of the link under the pointer, if there is one. hoverText
 	// is the terminal's match under the pointer, and hoverSpan where tmux said the link
-	// is.
+	// is. hoverSide is the side of its link the preview's shown on.
 	hover     *hoverer
 	hoverText string
 	hoverSpan cellSpan
+	hoverSide gtk.PositionType
 	// shelfTimer waits to read the session for files for the shelf, while shelfWaiting
 	// is set.
 	shelfTimer   *time.Timer
@@ -243,7 +244,7 @@ func newPane(w *Window) *Pane {
 		w.app.requestPoll(p.hostName)
 		p.queueShelfScan()
 	})
-	p.hover = newHoverer(w, p.term, func() gtk.PositionType { return gtk.POS_BOTTOM }, func() bool { return p.closed })
+	p.hover = newHoverer(w, p.term, func() gtk.PositionType { return p.hoverSide }, func() bool { return p.closed })
 	p.hover.forgotten = func() { p.hoverText, p.hoverSpan = "", cellSpan{} }
 	var err error
 	if p.linkTags, err = addLinks(p.term); err != nil {

@@ -54,6 +54,18 @@ static void ttt_cell_at(VteTerminal *terminal, double x, double y, glong *col, g
 	*row = (glong)((y - padding.top) / vte_terminal_get_char_height(terminal));
 }
 
+// ttt_cell_rect returns the rectangle of a cell of the terminal widget, as ttt_cell_at
+// finds the cell at a point.
+static void ttt_cell_rect(VteTerminal *terminal, glong col, glong row, int *x, int *y, int *w, int *h) {
+	GtkStyleContext *style = gtk_widget_get_style_context(GTK_WIDGET(terminal));
+	GtkBorder padding;
+	gtk_style_context_get_padding(style, gtk_style_context_get_state(style), &padding);
+	*w = (int)vte_terminal_get_char_width(terminal);
+	*h = (int)vte_terminal_get_char_height(terminal);
+	*x = padding.left + (int)col * *w;
+	*y = padding.top + (int)row * *h;
+}
+
 // ttt_hyperlink_at_cell returns the URI of the hyperlink at a cell, which the caller frees,
 // or NULL, by asking about a copy of a button or motion event moved to the cell.
 static char *ttt_hyperlink_at_cell(VteTerminal *terminal, GdkEvent *probe, glong col, glong row) {
@@ -371,6 +383,13 @@ func (t *Terminal) CellAt(x, y float64) (int, int) {
 	var col, row C.glong
 	C.ttt_cell_at(t.native(), C.double(x), C.double(y), &col, &row)
 	return int(col), int(row)
+}
+
+// CellRect returns the rectangle of a cell of the screen in the widget.
+func (t *Terminal) CellRect(col, row int) (int, int, int, int) {
+	var x, y, w, h C.int
+	C.ttt_cell_rect(t.native(), C.glong(col), C.glong(row), &x, &y, &w, &h)
+	return int(x), int(y), int(w), int(h)
 }
 
 // MatchAtCell returns the AddMatch regex match covering a cell of the screen, as
