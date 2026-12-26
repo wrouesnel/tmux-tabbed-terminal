@@ -111,7 +111,9 @@ or split the window to watch several sessions side by side.
   or another link's preview puts it away; a click on the terminal that puts it away does
   only that. Drag its edges to resize it. Click the preview to open the file: an image or
   markdown in the preview pane, and HTML as a double-click would; right-click it to Save
-  the file, or Save As…. That works with the
+  the file, Save As…, or Copy Image (or Copy Contents, for markdown and HTML), which puts
+  it on the desktop clipboard to paste into another application without saving it
+  first. That works with the
   mouse alone even when the program in the pane uses the mouse, such as a coding agent,
   which then has the right-click. Remote files are read over the host's ssh connection;
   images over 32 MiB are skipped, and only the first 64 KiB of a markdown or HTML file is
@@ -128,8 +130,11 @@ or split the window to watch several sessions side by side.
   shelf, which stays for reading and opens the file when clicked. Click a file
   to preview it in the split, as a double-click on its path would, or drag it out to open
   it in a window of its own; right-click for Preview in Split, Preview in New Window, Open
-  With Default Application (for a local file), Save, Save As…, Copy Path and Remove From
-  Shelf. Local files are read again when they change. The title bar's shelf button,
+  With Default Application (for a local file), Save, Save As…, Copy Image (or Copy
+  Contents), Copy Path and Remove From Shelf. Copy Image puts the image itself on the
+  desktop clipboard, read from its host if it's remote, to paste into another
+  application without saving it first; Copy Contents does that with a markdown or HTML
+  file's text. Local files are read again when they change. The title bar's shelf button,
   or Ctrl+Shift+I, shows and hides it. When it shows is set in Preferences, or with
   `shelf.show` in the configuration file, and kept: `new-files`, the default, pops it up
   when the session mentions a new file, and shows it for sessions with files and not for
@@ -160,7 +165,8 @@ or split the window to watch several sessions side by side.
   window of its own, beside the terminal's. Links to other markdown files and images open
   in the preview, with a Back button; web links open in the browser. Right-click the
   preview for Save, which copies the file into your Downloads folder (downloading it from
-  a remote host), and Save As…, which asks where; markdown's menu also has Copy and
+  a remote host), Save As…, which asks where, and Copy Image or Copy Contents, which puts the image or
+  the file's text on the desktop clipboard; markdown's menu also has Copy and
   Select All. Files over 32 MiB
   aren't shown. On Windows, only files on remote hosts can be previewed, hovered or put
   on the shelf so far, as with other links to paths.

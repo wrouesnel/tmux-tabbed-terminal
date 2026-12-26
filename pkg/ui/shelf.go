@@ -1012,6 +1012,7 @@ func (s *shelf) popup(it *shelfItem, ev *gdk.EventButton) bool {
 	save.AppendItem(item("Save", "win.shelf-save"))
 	save.AppendItem(item("Save As…", "win.shelf-save-as"))
 	edit := glib.MenuNew()
+	edit.AppendItem(item(copyLabel(it.file), "win.shelf-copy"))
 	edit.AppendItem(item("Copy Path", "win.shelf-copy-path"))
 	edit.AppendItem(item("Remove From Shelf", "win.shelf-remove"))
 	menu := glib.MenuNew()
@@ -1048,6 +1049,7 @@ func (s *shelf) installActions(m glib.IActionMap) {
 	on("shelf-open-default", func(it *shelfItem) { s.w.openLink(it.link().uri) })
 	on("shelf-save", func(it *shelfItem) { s.w.saveFile(it.host, it.file) })
 	on("shelf-save-as", func(it *shelfItem) { s.w.saveFileAs(it.host, it.file) })
+	on("shelf-copy", func(it *shelfItem) { s.w.copyFile(it.host, it.file) })
 	on("shelf-copy-path", func(it *shelfItem) {
 		if clip, err := gtk.ClipboardGet(gdk.SELECTION_CLIPBOARD); err == nil {
 			clip.SetText(it.file)

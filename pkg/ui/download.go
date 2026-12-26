@@ -322,12 +322,13 @@ func (d *downloadBar) showFolder() {
 }
 
 // addSaveItems adds the items that save a file on a host to a menu: into the Downloads
-// folder, and to a place asked for. chosen, if set, is called first when one's chosen.
+// folder, to a place asked for, and to the clipboard. chosen, if set, is called first
+// when one's chosen.
 func (w *Window) addSaveItems(shell *gtk.MenuShell, host, file string, chosen func()) {
 	for _, item := range []struct {
 		label string
 		save  func(host, file string)
-	}{{"Save", w.saveFile}, {"Save As…", w.saveFileAs}} {
+	}{{"Save", w.saveFile}, {"Save As…", w.saveFileAs}, {copyLabel(file), w.copyFile}} {
 		mi, err := gtk.MenuItemNewWithLabel(item.label)
 		if err != nil {
 			continue
@@ -344,8 +345,8 @@ func (w *Window) addSaveItems(shell *gtk.MenuShell, host, file string, chosen fu
 	}
 }
 
-// popupSaveMenu opens a menu at the pointer, for a click, of the items that save a file
-// on a host.
+// popupSaveMenu opens a menu at the pointer, for a click, of the items that save or copy a
+// file on a host.
 func (w *Window) popupSaveMenu(ev *gdk.Event, host, file string, chosen func()) {
 	menu, err := gtk.MenuNew()
 	if err != nil {
