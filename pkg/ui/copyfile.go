@@ -8,6 +8,7 @@ import (
 	"github.com/gotk3/gotk3/gdk"
 	"github.com/gotk3/gotk3/gtk"
 	"github.com/pkg/errors"
+	"go.uber.org/zap"
 
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/gtkx"
 )
@@ -44,16 +45,24 @@ func copyLabel(file string) string {
 }
 
 // copyFile puts a file on a host on the desktop clipboard, to paste into another
-// application without saving it first: an image as its picture, and a markdown, HTML or
-// other text file as its text. It's handed to the desktop's clipboard manager too, if
-// there is one, so it can still be pasted once ttt's closed.
+// application without saving it first, and says so in the window's status.
 func (w *Window) copyFile(host, file string) {
-	h := w.app.host(host)
+	w.app.copyFile(w.app.host(host), file, w.flashStatus)
+}
+
+// copyFile puts a file on a host on the desktop clipboard: an image as its picture, and a
+// markdown, HTML or other text file as its text. It's handed to the desktop's clipboard
+// manager too, if there is one, so it can still be pasted once ttt's closed. say, if set,
+// is told what happened.
+func (a *App) copyFile(h *Host, file string, say func(string)) {
 	if h == nil || file == "" {
 		return
 	}
+	if say == nil {
+		say = func(string) {}
+	}
 	name := path.Base(file)
-	runAsync(w.app, func(ctx context.Context) (copied, error) {
+	runAsync(a, func(ctx context.Context) (copied, error) {
 		data, err := readHostFile(ctx, h, file)
 		if err != nil {
 			return copied{}, err
@@ -61,7 +70,8 @@ func (w *Window) copyFile(host, file string) {
 		return readForClipboard(file, data)
 	}, func(c copied, err error) {
 		if err != nil {
-			w.flashStatus("Couldn't copy " + name + ": " + err.Error())
+			a.log.Info("Could not copy a file to the clipboard", zap.String("host", h.Name), zap.String("file", file), zap.Error(err))
+			say("Couldn't copy " + name + ": " + err.Error())
 			return
 		}
 		clip, err := gtk.ClipboardGet(gdk.SELECTION_CLIPBOARD)
@@ -74,6 +84,6 @@ func (w *Window) copyFile(host, file string) {
 			clip.SetText(c.text)
 		}
 		clip.Store()
-		w.flashStatus("Copied " + name)
+		say("Copied " + name)
 	})
 }

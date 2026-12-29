@@ -31,6 +31,8 @@ const (
 type hostHooks struct {
 	state  hooksState
 	notNow bool
+	// outdated is set when only some of the hooks are there, as an earlier version added.
+	outdated bool
 }
 
 // claudeProgram is the program name Claude Code runs as.
@@ -77,7 +79,7 @@ func (a *App) noticeClaude(h *Host, snap *tmux.Snapshot) {
 		case st.Installed:
 			hh.state = hooksInstalled
 		default:
-			hh.state = hooksMissing
+			hh.state, hh.outdated = hooksMissing, st.Outdated
 			a.refreshAll()
 		}
 	})
@@ -137,7 +139,8 @@ func newHooksBar(p *Pane) *gtk.InfoBar {
 	p.hooksLabel.SetLineWrap(true)
 	content, _ := bar.GetContentArea()
 	content.PackStart(p.hooksLabel, true, true, 0)
-	bar.AddButton("_Set Up…", gtk.RESPONSE_ACCEPT)
+	p.hooksSetUp, _ = gtk.ButtonNewWithMnemonic("_Set Up…")
+	bar.AddActionWidget(p.hooksSetUp, gtk.RESPONSE_ACCEPT)
 	bar.AddButton("_Not Now", gtk.RESPONSE_CANCEL)
 	bar.AddButton("_Don't Ask Again", gtk.RESPONSE_REJECT)
 	bar.Connect("response", func(_ *gtk.InfoBar, response gtk.ResponseType) {
@@ -179,8 +182,16 @@ func (p *Pane) showHooksOffer(host string) {
 		if host == LocalHost {
 			where = "on this computer"
 		}
-		p.hooksLabel.SetMarkup("<b>Claude Code is running " + where + ".</b>\n" +
-			"Add its hooks, so it can say here when it needs you?")
+		hh := p.win.app.claudeHooks[host]
+		outdated := hh != nil && hh.outdated
+		p.hooksSetUp.SetLabel(map[bool]string{false: "_Set Up…", true: "_Update…"}[outdated])
+		if outdated {
+			p.hooksLabel.SetMarkup("<b>Claude Code's hooks " + where + " are out of date.</b>\n" +
+				"Update them, so Claude knows it can put things on your clipboard?")
+		} else {
+			p.hooksLabel.SetMarkup("<b>Claude Code is running " + where + ".</b>\n" +
+				"Add its hooks, so it can say here when it needs you, and use your clipboard?")
+		}
 	}
 	p.hooksBar.SetVisible(host != "")
 }
@@ -224,7 +235,7 @@ func (w *Window) claudeHooksDialog(name string) {
 			w.showError(title, err.Error())
 			return
 		}
-		w.app.setHooksState(name, r.status.Installed)
+		w.app.setHooksState(name, r.status)
 		change := claudehooks.Add
 		switch w.askClaudeHooks(name, r) {
 		case gtk.RESPONSE_ACCEPT:
@@ -261,7 +272,7 @@ func (w *Window) claudeHooksDialog(name string) {
 					"They were added, but the attention command couldn't be installed there, so they'll say "+
 						"only that Claude needs your attention: "+commandErr.Error())
 			}
-			w.app.setHooksState(name, !r.status.Installed)
+			w.app.setHooksState(name, claudehooks.Status{Installed: !r.status.Installed})
 			if r.status.Installed {
 				// Taken out on purpose: not offered again this run.
 				w.app.claudeHooks[name].notNow = true
@@ -272,14 +283,14 @@ func (w *Window) claudeHooksDialog(name string) {
 }
 
 // setHooksState notes whether a host has Claude Code's hooks, and shows it.
-func (a *App) setHooksState(host string, installed bool) {
+func (a *App) setHooksState(host string, st claudehooks.Status) {
 	hh := a.claudeHooks[host]
 	if hh == nil {
 		hh = &hostHooks{}
 		a.claudeHooks[host] = hh
 	}
-	hh.state = hooksMissing
-	if installed {
+	hh.state, hh.outdated = hooksMissing, st.Outdated
+	if st.Installed {
 		hh.state = hooksInstalled
 	}
 	a.refreshAll()
@@ -290,7 +301,11 @@ func (a *App) setHooksState(host string, installed bool) {
 // take them out, or another response for neither.
 func (w *Window) askClaudeHooks(host string, r hooksRead) gtk.ResponseType {
 	installed := r.status.Installed
-	buttons := [][]interface{}{{"_Cancel", gtk.RESPONSE_CANCEL}, {"_Add Hooks", gtk.RESPONSE_ACCEPT}}
+	addLabel := "_Add Hooks"
+	if r.status.Outdated {
+		addLabel = "_Update Hooks"
+	}
+	buttons := [][]interface{}{{"_Cancel", gtk.RESPONSE_CANCEL}, {addLabel, gtk.RESPONSE_ACCEPT}}
 	if installed {
 		buttons = [][]interface{}{{"_Close", gtk.RESPONSE_CANCEL}}
 	}
@@ -328,20 +343,25 @@ func (w *Window) askClaudeHooks(host string, r hooksRead) gtk.ResponseType {
 		esc = "this computer"
 	}
 	if installed {
-		label("<b>Claude Code on "+esc+" can ask for attention.</b>", false)
+		label("<b>Claude Code on "+esc+" can ask for attention, and use your clipboard.</b>", false)
 		label("Its hooks run the attention command in ~/.cache/tmux-tabbed-terminal/agent, which this "+
 			"application put there with them. Where it's missing, they set the tmux option themselves, "+
-			"without Claude's message.", true)
+			"without Claude's message. In tmux, another tells Claude it can copy to your clipboard through tmux's "+
+			"paste buffers, which this application puts there.", true)
 		remove, _ := gtk.ButtonNewWithMnemonic("_Remove Hooks")
 		addClass(remove, "destructive-action")
 		remove.SetHAlign(gtk.ALIGN_END)
 		remove.Connect("clicked", func() { dlg.Response(gtk.RESPONSE_REJECT) })
 		box.PackStart(remove, false, false, 0)
 	} else {
-		if r.settings.Dir {
+		switch {
+		case r.status.Outdated:
+			label("Claude Code's hooks on "+esc+" are from an earlier version of this application. Updating "+
+				"them adds the one that tells Claude how to put text and files on your clipboard.", false)
+		case r.settings.Dir:
 			label("Hooks let Claude Code on "+esc+" tell this window when it's waiting for you. Its sessions are "+
 				"then listed under <b>Needs attention</b>, with Claude's own message.", false)
-		} else {
+		default:
 			label("There's no ~/.claude on "+esc+", so Claude Code hasn't run there yet. The hooks can go in a new "+
 				"settings file, ready for when it does.", false)
 		}
@@ -351,6 +371,7 @@ func (w *Window) askClaudeHooks(host string, r hooksRead) gtk.ResponseType {
 		for i, row := range [][2]string{
 			{"When Claude asks", "Permission, a question, or waiting for your next prompt: the session asks for attention"},
 			{"When you send a prompt", "The request is taken back"},
+			{"When a session starts", "In tmux, Claude is told how to put text and files, such as images, on your desktop clipboard"},
 		} {
 			k, _ := gtk.LabelNew("")
 			k.SetMarkup("<b>" + row[0] + "</b>")

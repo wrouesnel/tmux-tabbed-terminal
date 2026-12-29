@@ -175,6 +175,18 @@ or split the window to watch several sessions side by side.
   copy mode makes, and as programs make with OSC 52 when tmux's `set-clipboard` option is
   on. Buffers that already exist when the app starts are left alone. Turn it off with
   `clipboard.from-tmux: false` in the configuration file.
+
+  A program in tmux, such as a coding agent, copies text to your clipboard by piping it
+  to `tmux load-buffer -`, and a file by putting its absolute path in a buffer whose name
+  starts with `ttt-file-`:
+
+  ```sh
+  tmux set-buffer -b "ttt-file-$(date +%s)-$$" "$(realpath picture.png)"
+  ```
+
+  The application then copies the file from its host, an image as the picture and any
+  other text file as its text, and deletes the buffer. Claude Code is told how, by the
+  hooks below.
 * **Saving scrollback.** Right-click a session, or a terminal, and choose Save Scrollback
   to save the whole tmux history of its current pane as text, under
   `~/.local/share/tmux-tabbed-terminal/scrollback/<host>/<session>/<date-time>.txt`, or
@@ -427,7 +439,9 @@ installed there. It can also be set on a pane (tmux 3.0 and later) or a whole se
 For [Claude Code](https://code.claude.com/docs/en/hooks), add these hooks to
 `~/.claude/settings.json` on the host it runs on. They mark the window, with Claude's own
 message, when Claude waits for permission, an answer or your next prompt, and unmark it
-when you send one:
+when you send one. A third, at the start of each session in tmux, tells Claude how to
+put text and files on your desktop clipboard, as under Clipboard above, so "put it on my
+clipboard" works:
 
 ```json
 {
@@ -439,6 +453,10 @@ when you send one:
     "UserPromptSubmit": [
       {"hooks": [{"type": "command",
         "command": "\"${XDG_CACHE_HOME:-$HOME/.cache}/tmux-tabbed-terminal/agent/ttt-agent\" attention --clear"}]}
+    ],
+    "SessionStart": [
+      {"hooks": [{"type": "command",
+        "command": "[ -n \"$TMUX\" ] && echo 'This terminal is shown in tmux-tabbed-terminal ...'"}]}
     ]
   }
 }
@@ -446,7 +464,8 @@ when you send one:
 
 The application can add these for you. When it sees Claude Code running on a host
 without them, the pane offers to set them up, once, and **Claude Code Hooks…** in the
-host's menu adds or removes them at any time. It adds only its own hooks, keeps the
+host's menu adds or removes them at any time; where an earlier version added only some
+of them, it offers to update them. It adds only its own hooks, keeps the
 rest of the file as it was, and saves the old one as `settings.json.ttt-backup`. Where the
 host has no attention command, as one reached without the agent has none, it installs
 the agent there for the hooks to run. Should the command go missing, the hooks set the

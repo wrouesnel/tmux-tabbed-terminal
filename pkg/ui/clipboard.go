@@ -8,6 +8,7 @@ import (
 	"github.com/gotk3/gotk3/gtk"
 	"go.uber.org/zap"
 
+	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/claudehooks"
 	"github.com/wrouesnel/tmux-tabbed-terminal/pkg/tmux"
 )
 
@@ -35,6 +36,10 @@ func (a *App) syncClipboard(h *Host, newest *tmux.Buffer) {
 	if !a.cfg.Clipboard.FromTmux {
 		return
 	}
+	if strings.HasPrefix(newest.Name, claudehooks.ClipboardFileBuffer) {
+		a.copyFileBuffer(h, newest.Name)
+		return
+	}
 	if newest.Size > maxClipboardBytes {
 		a.log.Info("Not copying a large tmux buffer to the clipboard",
 			zap.String("host", h.Name), zap.String("buffer", newest.Name), zap.Int("bytes", newest.Size))
@@ -60,5 +65,31 @@ func (a *App) syncClipboard(h *Host, newest *tmux.Buffer) {
 		clip.SetText(strings.ToValidUTF8(text, "�"))
 		a.log.Debug("Copied tmux buffer to the clipboard",
 			zap.String("host", h.Name), zap.String("buffer", name), zap.Int("bytes", len(text)))
+	})
+}
+
+// copyFileBuffer puts the file a tmux paste buffer names on the desktop clipboard, as an
+// agent asks with a buffer named for it (see claudehooks.ClipboardFileBuffer), and
+// deletes the buffer, so pasting in tmux doesn't paste its path.
+func (a *App) copyFileBuffer(h *Host, name string) {
+	runAsync(a, func(ctx context.Context) (string, error) {
+		file, err := h.client.ShowBuffer(ctx, name)
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(file), h.client.DeleteBuffer(ctx, name)
+	}, func(file string, err error) {
+		if err != nil {
+			a.log.Warn("Could not read tmux buffer",
+				zap.String("host", h.Name), zap.String("buffer", name), zap.Error(err))
+		}
+		if file == "" {
+			return
+		}
+		a.copyFile(h, file, func(msg string) {
+			if w := a.activeWindow(); w != nil {
+				w.flashStatus(msg)
+			}
+		})
 	})
 }

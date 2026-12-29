@@ -53,6 +53,8 @@ type Pane struct {
 	hooksBar   *gtk.InfoBar
 	hooksHost  string
 	hooksLabel *gtk.Label
+	// hooksSetUp is the bar's button that sets them up, or updates them.
+	hooksSetUp *gtk.Button
 	// resumableBar warns that resumableHost's tmux server doesn't survive a crash, while
 	// it's shown.
 	resumableBar     *gtk.InfoBar

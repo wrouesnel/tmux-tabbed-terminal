@@ -1302,6 +1302,12 @@ func (c *Client) ShowBuffer(ctx context.Context, name string) (string, error) {
 	return c.run(ctx, "show-buffer", "-b", name)
 }
 
+// DeleteBuffer deletes a paste buffer.
+func (c *Client) DeleteBuffer(ctx context.Context, name string) error {
+	_, err := c.run(ctx, "delete-buffer", "-b", name)
+	return err
+}
+
 // NewWindow creates a window at the end of a session, makes it the session's current
 // window and returns its ID. An empty dir starts it in the session's directory.
 func (c *Client) NewWindow(ctx context.Context, session string, dir string) (string, error) {

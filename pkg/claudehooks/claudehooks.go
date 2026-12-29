@@ -1,7 +1,10 @@
 // Package claudehooks adds Claude Code's hooks for tmux-tabbed-terminal to a host's
 // ~/.claude/settings.json, and takes them out again: a Notification hook which asks for
 // attention with Claude's message, and a UserPromptSubmit hook which takes the request
-// back. Both run the host's attention command (see package attention).
+// back, which both run the host's attention command (see package attention); and a
+// SessionStart hook which tells Claude, in a tmux session, how to put text and files on
+// the user's desktop clipboard, through the tmux paste buffers the application copies
+// there.
 //
 // The rest of the file is kept as it was: its other settings and hooks, in their order.
 package claudehooks
@@ -22,6 +25,7 @@ import (
 const (
 	eventNotification     = "Notification"
 	eventUserPromptSubmit = "UserPromptSubmit"
+	eventSessionStart     = "SessionStart"
 	notificationMatcher   = "permission_prompt|elicitation_dialog|idle_prompt"
 )
 
@@ -38,6 +42,23 @@ const (
 		`if [ -x "$a" ]; then exec "$a" attention --clear; ` +
 		`elif [ -n "$TMUX_PANE" ]; then tmux set-option -wu -t "$TMUX_PANE" @ttt-attention; fi`
 )
+
+// ClipboardFileBuffer starts the name of a tmux paste buffer that asks the application to
+// put a file on the desktop clipboard: the buffer holds the file's absolute path.
+const ClipboardFileBuffer = "ttt-file-"
+
+// clipboardContext is what Claude is told at the start of a session in tmux.
+const clipboardContext = `This terminal is shown in tmux-tabbed-terminal (ttt), which puts each new tmux ` +
+	`paste buffer on the user's desktop clipboard. To copy text to the user's clipboard, as when asked to ` +
+	`put something on their clipboard, pipe it to: tmux load-buffer -` + "\n" +
+	`To copy a file there, such as an image to paste as a picture, run: ` +
+	`tmux set-buffer -b "` + ClipboardFileBuffer + `$(date +%s)-$$" "$(realpath FILE)"` + "\n" +
+	`ttt copies an image as the picture and any other text file as its text.`
+
+// contextCommand prints clipboardContext in a tmux session. The variable names where the
+// attention command is, as the other hooks do, so it's known as one of ours.
+var contextCommand = `a="${XDG_CACHE_HOME:-$HOME/.cache}/` + marker + `"; ` +
+	`[ -n "$TMUX" ] && printf '%s\n' '` + strings.ReplaceAll(clipboardContext, "'", `'\''`) + `'; exit 0`
 
 // hook and group are a hook and a group of them under an event, as the file has them.
 type hook struct {
@@ -61,6 +82,7 @@ func ours() []struct {
 	}{
 		{eventNotification, group{Matcher: notificationMatcher, Hooks: []hook{{"command", askCommand}}}},
 		{eventUserPromptSubmit, group{Hooks: []hook{{"command", clearCommand}}}},
+		{eventSessionStart, group{Hooks: []hook{{"command", contextCommand}}}},
 	}
 }
 
@@ -84,8 +106,10 @@ func (s Settings) sum() string {
 
 // Status is what the hooks of a settings file are.
 type Status struct {
-	// Installed is set when every hook of ours is there.
+	// Installed is set when every hook of ours is there, and Outdated when only some are,
+	// as an earlier version added.
 	Installed bool
+	Outdated  bool
 	// Others is how many hooks of the file's own there are.
 	Others int
 }
@@ -120,6 +144,7 @@ func Check(s Settings) (Status, error) {
 	for _, o := range ours() {
 		st.Installed = st.Installed && found[o.event]
 	}
+	st.Outdated = !st.Installed && len(found) > 0
 	return st, nil
 }
 
@@ -195,7 +220,7 @@ func edit(s Settings, add bool) ([]byte, error) {
 
 // isOurs reports whether a hook is one of ours.
 func isOurs(h hook) bool {
-	return strings.Contains(h.Command, marker) && strings.Contains(h.Command, "attention")
+	return strings.Contains(h.Command, marker)
 }
 
 // hooksOf returns a settings file's hooks object, empty if it has none.

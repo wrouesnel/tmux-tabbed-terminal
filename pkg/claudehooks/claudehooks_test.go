@@ -89,13 +89,47 @@ func TestOursSharingAGroup(t *testing.T) {
 	data := `{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"log.sh"},` +
 		`{"type":"command","command":"\"$HOME/.cache/tmux-tabbed-terminal/agent/ttt-agent\" attention --clear"}]}]}}`
 	st, err := Check(Settings{Exists: true, Data: []byte(data)})
-	if err != nil || st.Installed || st.Others != 1 {
+	if err != nil || st.Installed || !st.Outdated || st.Others != 1 {
 		t.Fatalf("half installed: %+v, %v", st, err)
 	}
 	removed, err := Remove(Settings{Exists: true, Data: []byte(data)})
 	if err != nil || !strings.Contains(string(removed), "log.sh") || strings.Contains(string(removed), "ttt-agent") {
 		t.Errorf("removed: %s, %v", removed, err)
 	}
+}
+
+// TestContextCommand runs the SessionStart hook's command in a shell: it tells Claude
+// about the clipboard in tmux, apostrophes and all, and nothing outside it.
+func TestContextCommand(t *testing.T) {
+	run := func(env ...string) string {
+		cmd := exec.Command("sh", "-c", contextCommand) //nolint:gosec // test
+		cmd.Env = append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, env...)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	if got := run("TMUX=/tmp/tmux-1000/default,1,0"); got != clipboardContext+"\n" {
+		t.Errorf("in tmux:\n%s", got)
+	}
+	if got := run(); got != "" {
+		t.Errorf("outside tmux: %q", got)
+	}
+	if !strings.Contains(clipboardContext, "user's") {
+		t.Error("the test should cover an apostrophe")
+	}
+	if st, _ := Check(Settings{Exists: true, Data: []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":` +
+		string(must(json.Marshal(contextCommand))) + `}]}]}}`)}); st.Others != 0 || !st.Outdated {
+		t.Errorf("not known as ours: %+v", st)
+	}
+}
+
+func must(b []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return b
 }
 
 func TestInvalid(t *testing.T) {
