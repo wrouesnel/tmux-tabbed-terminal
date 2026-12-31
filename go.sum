@@ -95,8 +95,8 @@ github.com/wrouesnel/gotk3 v0.0.0-20261121100017-bd51e0f16d03 h1:Im7ITX+7b+N5tkj
 github.com/wrouesnel/gotk3 v0.0.0-20261121100017-bd51e0f16d03/go.mod h1:/hqFpkNa9T3JgNAE2fLvCdov7c5bw//FHNZrZ3Uv9/Q=
 github.com/wrouesnel/kongutil v0.0.0-20260819130755-29108a76e5f7 h1:1GWJR3WipDvaAOio5nNRT3i7QAnb7QYF+7K7u67sePk=
 github.com/wrouesnel/kongutil v0.0.0-20260819130755-29108a76e5f7/go.mod h1:yLI6EtInRLAcAg10KKpfF+/TpAUKeU1EiEkbzu1anko=
-github.com/wrouesnel/stdiomux v0.1.1 h1:fqYl5fRHkNcATJmJtwnAI9vYWqoUZu6pSJWHPL/ISB8=
-github.com/wrouesnel/stdiomux v0.1.1/go.mod h1:jTbRmTuDC5Zm7eAIINXJNkAw2sIJKEJhBvcEfEat8Rk=
+github.com/wrouesnel/stdiomux v0.1.2 h1:8OmrJ765+FW9VnHDaWHumZNI8htpU5M/0DqXXeK2JHc=
+github.com/wrouesnel/stdiomux v0.1.2/go.mod h1:jTbRmTuDC5Zm7eAIINXJNkAw2sIJKEJhBvcEfEat8Rk=
 github.com/wrouesnel/yaml.go-yaml/v4 v4.0.0-20260918015114-84d82f5038cd h1:LDQqnofYYcmlw+37+D18xFVafGqnRROiFsRrwe6PXO0=
 github.com/wrouesnel/yaml.go-yaml/v4 v4.0.0-20260918015114-84d82f5038cd/go.mod h1:aZqd9kCMsGL7AuUv/m/PvWLdg5sjJsZ4oHDEnfPPfY0=
 github.com/xi2/xz v0.0.0-20171230120015-48954b6210f8 h1:nIPpBwaJSVYIxUFsDv3M8ofmx9yWTog9BfvIu0q41lo=
